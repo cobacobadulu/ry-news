@@ -1,1 +1,4 @@
+# RY News - Python Dependencies
 
+# Core engine currently uses Python standard library.
+# External dependencies will be added when required.
