@@ -1,10 +1,10 @@
+
 /* =========================================
    RY NEWS - GOLD INTELLIGENCE
    Main Application
 ========================================= */
 
 "use strict";
-
 
 /* =========================================
    CONFIGURATION
@@ -13,13 +13,9 @@
 const RY_CONFIG = {
     timezone: "Asia/Jakarta",
     locale: "id-ID",
-
     updateInterval: 1000,
-
-    // Interval pemeriksaan dashboard.
     analysisInterval: 30 * 60 * 1000
 };
-
 
 /* =========================================
    DOM ELEMENTS
@@ -30,19 +26,6 @@ const elements = {
     currentTime: document.getElementById("current-time"),
     navigationLinks: document.querySelectorAll(".nav-link")
 };
-
-
-/* =========================================
-   APPLICATION STATE
-========================================= */
-
-const RYAppState = {
-    initialized: false,
-    startedAt: null,
-    lastCheck: null,
-    analysisTimer: null
-};
-
 
 /* =========================================
    DATE & TIME - WIB
@@ -75,7 +58,6 @@ function updateClock() {
     }
 }
 
-
 /* =========================================
    NAVIGATION
 ========================================= */
@@ -89,9 +71,7 @@ function initializeNavigation() {
         link.addEventListener("click", event => {
             const targetId = link.getAttribute("href");
 
-            if (!targetId || !targetId.startsWith("#")) {
-                return;
-            }
+            if (!targetId || !targetId.startsWith("#")) return;
 
             const target = document.querySelector(targetId);
 
@@ -115,7 +95,6 @@ function initializeNavigation() {
     });
 }
 
-
 /* =========================================
    ACTIVE NAVIGATION ON SCROLL
 ========================================= */
@@ -125,10 +104,7 @@ function initializeScrollNavigation() {
         "main > section, main[id]"
     );
 
-    if (
-        !sections.length ||
-        !("IntersectionObserver" in window)
-    ) {
+    if (!sections.length || !("IntersectionObserver" in window)) {
         return;
     }
 
@@ -161,62 +137,51 @@ function initializeScrollNavigation() {
     });
 }
 
-
 /* =========================================
-   ENGINE STATUS
+   MODULE STATUS
 ========================================= */
 
-function checkEngineStatus() {
-    const analyzerReady =
-        typeof RYNewsEngine !== "undefined";
+function checkModuleStatus() {
+    const modules = {
+        dashboard: typeof RYDashboard !== "undefined",
+        newsEngine: typeof RYNewsEngine !== "undefined",
+        history: typeof RYHistory !== "undefined"
+    };
 
-    const dashboardReady =
-        typeof RYDashboard !== "undefined";
+    console.log("[RY NEWS] Module status:", modules);
 
-    const historyReady =
-        typeof RYHistory !== "undefined";
+    const missingModules = Object.entries(modules)
+        .filter(([, loaded]) => !loaded)
+        .map(([name]) => name);
 
-    console.log("RY NEWS Engine Status:", {
-        analyzer: analyzerReady,
-        dashboard: dashboardReady,
-        history: historyReady,
-        time: new Date().toISOString()
-    });
+    if (missingModules.length) {
+        console.warn(
+            "[RY NEWS] Modules not loaded:",
+            missingModules.join(", ")
+        );
+    }
 
-    return (
-        analyzerReady &&
-        dashboardReady &&
-        historyReady
-    );
+    return modules;
 }
 
-
 /* =========================================
-   PERIODIC CHECK
+   PERIODIC MODULE CHECK
 ========================================= */
 
 function runPeriodicCheck() {
-    RYAppState.lastCheck = new Date().toISOString();
-
     console.log(
-        "RY NEWS: Periodic dashboard check.",
-        RYAppState.lastCheck
+        "[RY NEWS] Periodic system check:",
+        new Date().toISOString()
     );
 
-    checkEngineStatus();
+    checkModuleStatus();
 }
 
-
 /* =========================================
-   INITIALIZE APPLICATION
+   DASHBOARD INITIALIZATION
 ========================================= */
 
 function initializeDashboard() {
-    if (RYAppState.initialized) return;
-
-    RYAppState.initialized = true;
-    RYAppState.startedAt = new Date().toISOString();
-
     console.log("=================================");
     console.log("RY NEWS - GOLD INTELLIGENCE");
     console.log("Dashboard initialized");
@@ -229,21 +194,18 @@ function initializeDashboard() {
 
     initializeScrollNavigation();
 
-    checkEngineStatus();
+    checkModuleStatus();
 
-    // Clock update.
     setInterval(
         updateClock,
         RY_CONFIG.updateInterval
     );
 
-    // Periodic dashboard check.
-    RYAppState.analysisTimer = setInterval(
+    setInterval(
         runPeriodicCheck,
         RY_CONFIG.analysisInterval
     );
 }
-
 
 /* =========================================
    APPLICATION START
