@@ -37,17 +37,12 @@ jobs:
           from pathlib import Path
           from datetime import datetime, timezone
 
-          from engine.news_calendar import (
-              fetch_calendar,
-              prepare_calendar
-          )
-
+          from engine.news_calendar import fetch_calendar, prepare_calendar
           from engine.market_data import (
               fetch_gold_price,
               fetch_gold_intraday,
               fetch_market_indicators
           )
-
           from engine.analyzer import analyze_pre_news
 
           DATA = Path("data")
@@ -67,8 +62,7 @@ jobs:
 
           now = datetime.now(timezone.utc)
 
-          # 1. FETCH ECONOMIC CALENDAR
-
+          # 1. ECONOMIC CALENDAR
           payload = fetch_calendar()
 
           if not payload or not isinstance(payload.get("data"), list):
@@ -84,8 +78,7 @@ jobs:
               "events": events
           })
 
-          # 2. FETCH GOLD AND MARKET INDICATORS
-
+          # 2. MARKET DATA
           gold = fetch_gold_price()
           intraday = fetch_gold_intraday()
           indicators = fetch_market_indicators()
@@ -102,8 +95,7 @@ jobs:
 
           write_json(DATA / "market-state.json", market_output)
 
-          # 3. LOAD EXISTING HISTORY
-
+          # 3. LOAD HISTORY
           history_path = DATA / "signal-history.json"
           history = read_json(history_path, [])
 
@@ -112,8 +104,9 @@ jobs:
 
           analysis_path = DATA / "analysis-state.json"
 
-          # 4. FIND EVENTS WITHIN THE PRE-NEWS WINDOW
-
+          # 4. PRE-NEWS WINDOW
+          # Target: H-5 minutes.
+          # Safety window: H-7 minutes to tolerate scheduling delays.
           due_events = []
 
           for event in events:
@@ -128,7 +121,7 @@ jobs:
                   event_time = event_time.astimezone(timezone.utc)
                   seconds_left = (event_time - now).total_seconds()
 
-                  if 0 < seconds_left <= 300:
+                  if 0 < seconds_left <= 420:
                       due_events.append(event)
 
               except (KeyError, TypeError, ValueError):
@@ -136,7 +129,8 @@ jobs:
 
           due_events.sort(key=lambda item: item["event_timestamp"])
 
-          # 5. GENERATE AND LOCK PRE-NEWS PREDICTION
+          # 5. GENERATE AND LOCK PREDICTION
+          processed = 0
 
           for event in due_events:
               event_timestamp = event["event_timestamp"]
@@ -165,10 +159,10 @@ jobs:
               result["prediction_time"] = now.isoformat()
               result["eventTimestamp"] = event_timestamp
 
-              # Save current analysis.
+              # Save current prediction.
               write_json(analysis_path, result)
 
-              # Save permanent prediction history.
+              # Save permanent history.
               history.append({
                   "timestamp": result.get("timestamp"),
                   "eventTimestamp": event_timestamp,
@@ -187,6 +181,8 @@ jobs:
 
               write_json(history_path, history)
 
+              processed += 1
+
               print("PRE-NEWS PREDICTION:")
               print(json.dumps(result, indent=2))
 
@@ -195,7 +191,7 @@ jobs:
               "Available market factors:",
               indicators.get("available_factors", 0)
           )
-          print("PRE-NEWS events processed:", len(due_events))
+          print("PRE-NEWS events processed:", processed)
           print("RY News cycle completed.")
 
           PY
