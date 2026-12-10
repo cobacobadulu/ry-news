@@ -1,13 +1,13 @@
 {
-  "updated_at": "2026-12-10T07:51:16.428739+00:00",
+  "updated_at": "2026-12-10T08:28:23.721261+00:00",
   "source": "XAUS",
   "symbol": "XAUUSD",
   "status": "fresh",
   "price": {
     "symbol": "XAUUSD",
-    "price": 3772.51,
-    "timestamp": "2026-12-10T07:50:32.012000+00:00",
-    "age_seconds": 45.4,
+    "price": 3766.5,
+    "timestamp": "2026-12-10T08:27:46.647000+00:00",
+    "age_seconds": 37.46,
     "source": "XAUS",
     "status": "fresh",
     "currency": "USD",
@@ -20,41 +20,6 @@
     "interval_seconds": 300,
     "count": 288,
     "points": [
-      {
-        "timestamp": "2026-12-09T07:55:15+00:00",
-        "unix_time": 1796802915,
-        "price": 3773.5
-      },
-      {
-        "timestamp": "2026-12-09T08:00:20+00:00",
-        "unix_time": 1796803220,
-        "price": 3769.5
-      },
-      {
-        "timestamp": "2026-12-09T08:05:15+00:00",
-        "unix_time": 1796803515,
-        "price": 3762.340088
-      },
-      {
-        "timestamp": "2026-12-09T08:10:15+00:00",
-        "unix_time": 1796803815,
-        "price": 3762.590088
-      },
-      {
-        "timestamp": "2026-12-09T08:15:14+00:00",
-        "unix_time": 1796804114,
-        "price": 3762.949951
-      },
-      {
-        "timestamp": "2026-12-09T08:20:19+00:00",
-        "unix_time": 1796804419,
-        "price": 3763.679932
-      },
-      {
-        "timestamp": "2026-12-09T08:25:15+00:00",
-        "unix_time": 1796804715,
-        "price": 3763.909912
-      },
       {
         "timestamp": "2026-12-09T08:30:16+00:00",
         "unix_time": 1796805016,
@@ -1459,7 +1424,70 @@
         "timestamp": "2026-12-10T07:50:15+00:00",
         "unix_time": 1796889015,
         "price": 3772.11
+      },
+      {
+        "timestamp": "2026-12-10T07:55:14+00:00",
+        "unix_time": 1796889314,
+        "price": 3768.3
+      },
+      {
+        "timestamp": "2026-12-10T08:00:17+00:00",
+        "unix_time": 1796889617,
+        "price": 3765.13
+      },
+      {
+        "timestamp": "2026-12-10T08:05:14+00:00",
+        "unix_time": 1796889914,
+        "price": 3765.99
+      },
+      {
+        "timestamp": "2026-12-10T08:10:15+00:00",
+        "unix_time": 1796890215,
+        "price": 3758.42
+      },
+      {
+        "timestamp": "2026-12-10T08:15:13+00:00",
+        "unix_time": 1796890513,
+        "price": 3760.6
+      },
+      {
+        "timestamp": "2026-12-10T08:20:16+00:00",
+        "unix_time": 1796890816,
+        "price": 3765.1
+      },
+      {
+        "timestamp": "2026-12-10T08:25:14+00:00",
+        "unix_time": 1796891114,
+        "price": 3763.59
       }
     ]
+  },
+  "indicators": {
+    "updated_at": "2026-12-10T08:28:24.439996+00:00",
+    "source": {
+      "gold": "XAUS",
+      "usd_proxy": "EURUSD=X",
+      "treasury_yield": "^TNX"
+    },
+    "factors": {
+      "gold_trend": "UP",
+      "usd_trend": "DOWN",
+      "yields_trend": null,
+      "technical_bias": "SELL"
+    },
+    "indicators": {
+      "eurusd": {
+        "symbol": "EURUSD=X",
+        "price": 1.0856584310531616,
+        "timestamp": "2026-12-10T08:28:09+00:00",
+        "age_seconds": 15.38,
+        "trend": "UP",
+        "observations": 103,
+        "source": "YAHOO_FINANCE",
+        "status": "fresh"
+      },
+      "us10y": null
+    },
+    "available_factors": 3
   }
 }
