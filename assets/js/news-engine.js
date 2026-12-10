@@ -1,3 +1,4 @@
+
 /* =========================================
    RY NEWS - GOLD INTELLIGENCE
    Economic News Analysis Engine
@@ -22,12 +23,10 @@ const RYNewsEngine = (() => {
         },
 
         timezone: "Asia/Jakarta",
-
-        // Mencegah pencatatan hasil yang sama berulang.
         duplicateWindowMinutes: 5
     };
 
-    const publishedKeys = new Set();
+    const publishedKeys = new Map();
 
 
     /* =====================================
@@ -42,6 +41,7 @@ const RYNewsEngine = (() => {
         const aliases = {
             "NONFARM PAYROLLS": "NFP",
             "NON-FARM PAYROLLS": "NFP",
+            "NON FARM PAYROLLS": "NFP",
             "CONSUMER PRICE INDEX": "CPI",
             "PRODUCER PRICE INDEX": "PPI",
             "PERSONAL CONSUMPTION EXPENDITURES": "PCE",
@@ -72,16 +72,61 @@ const RYNewsEngine = (() => {
     }
 
 
-    function createResult(data) {
+    function validTimestamp(value) {
+        if (!value) return null;
+
+        const date = new Date(value);
+
+        if (Number.isNaN(date.getTime())) {
+            return null;
+        }
+
+        return date.toISOString();
+    }
+
+
+    function createResult(data = {}) {
         return {
             direction: data.direction || "WAIT",
+
             event: normalizeEvent(data.event),
+
             mode: data.mode || "POST_NEWS",
+
             status: data.status || "WAITING",
+
             bias: data.bias || "NEUTRAL",
+
             reason: data.reason || "",
-            timestamp: new Date().toISOString(),
-            source: data.source || "RY_NEWS_ENGINE"
+
+            timestamp:
+                validTimestamp(data.analysisTimestamp) ||
+                new Date().toISOString(),
+
+            source: data.source || "RY_NEWS_ENGINE",
+
+            score: validNumber(data.score),
+
+            factorsUsed: Number.isInteger(data.factorsUsed)
+                ? data.factorsUsed
+                : 0,
+
+            factorDetails: Array.isArray(data.factorDetails)
+                ? data.factorDetails
+                : [],
+
+            actual: validNumber(data.actual),
+
+            forecast: validNumber(data.forecast),
+
+            difference: validNumber(data.difference),
+
+            expectedGold: data.expectedGold || null,
+
+            eventTimestamp:
+                validTimestamp(data.eventTimestamp) ||
+                validTimestamp(data.releaseTimestamp) ||
+                null
         };
     }
 
@@ -93,6 +138,7 @@ const RYNewsEngine = (() => {
     function analyzePreNews(data) {
         if (!data || typeof data !== "object") {
             return createResult({
+                mode: "PRE_NEWS",
                 status: "DATA_UNAVAILABLE",
                 reason: "Pre-news analysis data is unavailable."
             });
@@ -120,7 +166,10 @@ const RYNewsEngine = (() => {
 
         let score = 0;
         let factorsUsed = 0;
+
         const details = [];
+
+        // GOLD TREND
 
         const goldTrend = String(
             factors.gold_trend || ""
@@ -134,9 +183,12 @@ const RYNewsEngine = (() => {
 
             details.push({
                 factor: "gold_trend",
-                value: goldTrend
+                value: goldTrend,
+                weight: weights.gold_trend
             });
         }
+
+        // USD TREND
 
         const usdTrend = String(
             factors.usd_trend || ""
@@ -150,9 +202,12 @@ const RYNewsEngine = (() => {
 
             details.push({
                 factor: "usd_trend",
-                value: usdTrend
+                value: usdTrend,
+                weight: weights.usd_trend
             });
         }
+
+        // US YIELD TREND
 
         const yieldsTrend = String(
             factors.yields_trend || ""
@@ -166,9 +221,12 @@ const RYNewsEngine = (() => {
 
             details.push({
                 factor: "yields_trend",
-                value: yieldsTrend
+                value: yieldsTrend,
+                weight: weights.yields_trend
             });
         }
+
+        // TECHNICAL BIAS
 
         const technicalBias = String(
             factors.technical_bias || ""
@@ -180,18 +238,27 @@ const RYNewsEngine = (() => {
 
             details.push({
                 factor: "technical_bias",
-                value: technicalBias
+                value: technicalBias,
+                weight: weights.technical_bias
             });
         }
+
+        // MINIMUM DATA VALIDATION
 
         if (factorsUsed < 3) {
             return createResult({
                 event,
                 mode: "PRE_NEWS",
                 status: "INSUFFICIENT_DATA",
-                reason: "At least three valid market factors are required."
+                score,
+                factorsUsed,
+                factorDetails: details,
+                reason:
+                    "At least three valid market factors are required."
             });
         }
+
+        // SIGNAL DETERMINATION
 
         let direction = "WAIT";
 
@@ -205,14 +272,23 @@ const RYNewsEngine = (() => {
             event,
             mode: "PRE_NEWS",
             direction,
+
             status: direction === "WAIT"
                 ? "NEUTRAL_BIAS"
                 : "PRELIMINARY",
+
             bias: direction,
-            reason: `Pre-news score: ${score}. ${factorsUsed} market factors evaluated.`,
+
             score,
             factorsUsed,
-            factorDetails: details
+            factorDetails: details,
+
+            eventTimestamp:
+                data.eventTimestamp || data.releaseTimestamp,
+
+            reason:
+                `Pre-news score: ${score}. ` +
+                `${factorsUsed} market factors evaluated.`
         });
     }
 
@@ -250,6 +326,10 @@ const RYNewsEngine = (() => {
             return "Actual and forecast data are required.";
         }
 
+        if (!Number.isFinite(CONFIG.thresholds[event])) {
+            return "Economic event threshold is not configured.";
+        }
+
         return null;
     }
 
@@ -272,7 +352,8 @@ const RYNewsEngine = (() => {
                 bias: "NEUTRAL",
                 expectedGold: "WAIT",
                 difference,
-                reason: `${event} result is too close to forecast.`
+                reason:
+                    `${event} result is too close to forecast.`
             };
         }
 
@@ -284,11 +365,13 @@ const RYNewsEngine = (() => {
             bias: difference > 0
                 ? "ABOVE_FORECAST"
                 : "BELOW_FORECAST",
+
             expectedGold,
             difference,
-            reason: `${event} actual result was ${
-                difference > 0 ? "above" : "below"
-            } forecast.`
+
+            reason:
+                `${event} actual result was ` +
+                `${difference > 0 ? "above" : "below"} forecast.`
         };
     }
 
@@ -305,14 +388,16 @@ const RYNewsEngine = (() => {
             return {
                 bias: "HAWKISH",
                 expectedGold: "DOWN",
-                reason: "Hawkish Fed communication may pressure gold."
+                reason:
+                    "Hawkish Fed communication may pressure gold."
             };
         }
 
         return {
             bias: "DOVISH",
             expectedGold: "UP",
-            reason: "Dovish Fed communication may support gold."
+            reason:
+                "Dovish Fed communication may support gold."
         };
     }
 
@@ -343,14 +428,16 @@ const RYNewsEngine = (() => {
         if (direction !== expectedGold) {
             return {
                 confirmed: false,
-                reason: "Gold price reaction contradicts the news bias."
+                reason:
+                    "Gold price reaction contradicts the news bias."
             };
         }
 
         return {
             confirmed: true,
             direction,
-            reason: "Gold price reaction confirms the news bias."
+            reason:
+                "Gold price reaction confirms the news bias."
         };
     }
 
@@ -382,6 +469,11 @@ const RYNewsEngine = (() => {
                 event,
                 mode: "POST_NEWS",
                 status: "NO_CLEAR_SURPRISE",
+                bias: newsAnalysis.bias,
+                actual: data.actual,
+                forecast: data.forecast,
+                difference: newsAnalysis.difference,
+                expectedGold: "WAIT",
                 reason: newsAnalysis.reason
             });
         }
@@ -397,7 +489,12 @@ const RYNewsEngine = (() => {
                 mode: "POST_NEWS",
                 status: "WAITING_CONFIRMATION",
                 bias: newsAnalysis.bias,
-                reason: `${newsAnalysis.reason} ${confirmation.reason}`
+                actual: data.actual,
+                forecast: data.forecast,
+                difference: newsAnalysis.difference,
+                expectedGold: newsAnalysis.expectedGold,
+                reason:
+                    `${newsAnalysis.reason} ${confirmation.reason}`
             });
         }
 
@@ -412,7 +509,12 @@ const RYNewsEngine = (() => {
             direction,
             status: "CONFIRMED",
             bias: newsAnalysis.bias,
-            reason: `${newsAnalysis.reason} ${confirmation.reason}`
+            actual: data.actual,
+            forecast: data.forecast,
+            difference: newsAnalysis.difference,
+            expectedGold: newsAnalysis.expectedGold,
+            reason:
+                `${newsAnalysis.reason} ${confirmation.reason}`
         });
     }
 
@@ -421,7 +523,7 @@ const RYNewsEngine = (() => {
        MAIN ANALYSIS
     ===================================== */
 
-    function analyze(data) {
+    function analyze(data = {}) {
         const mode = String(
             data?.mode || "POST_NEWS"
         ).toUpperCase();
@@ -438,8 +540,51 @@ const RYNewsEngine = (() => {
             event: data?.event,
             mode,
             status: "INVALID_MODE",
-            reason: "Analysis mode must be PRE_NEWS or POST_NEWS."
+            reason:
+                "Analysis mode must be PRE_NEWS or POST_NEWS."
         });
+    }
+
+
+    /* =====================================
+       HISTORY DUPLICATE PROTECTION
+    ===================================== */
+
+    function createHistoryKey(result) {
+        const eventIdentity =
+            result.eventTimestamp ||
+            result.timestamp.slice(0, 16);
+
+        return [
+            result.mode,
+            result.event,
+            eventIdentity
+        ].join("|");
+    }
+
+
+    function isDuplicate(result) {
+        const key = createHistoryKey(result);
+        const now = Date.now();
+
+        // Remove expired keys.
+
+        for (const [savedKey, savedTime] of publishedKeys) {
+            if (
+                now - savedTime >
+                CONFIG.duplicateWindowMinutes * 60 * 1000
+            ) {
+                publishedKeys.delete(savedKey);
+            }
+        }
+
+        if (publishedKeys.has(key)) {
+            return true;
+        }
+
+        publishedKeys.set(key, now);
+
+        return false;
     }
 
 
@@ -462,30 +607,35 @@ const RYNewsEngine = (() => {
             return false;
         }
 
-        const key = [
-            result.mode,
-            result.event,
-            result.direction,
-            result.status,
-            result.timestamp.slice(0, 16)
-        ].join("-");
+        // PRE-NEWS: save preliminary predictions.
+        // POST-NEWS: save only confirmed results.
 
-        if (publishedKeys.has(key)) {
+        const validPreNews =
+            result.mode === "PRE_NEWS" &&
+            ["PRELIMINARY", "NEUTRAL_BIAS"].includes(result.status);
+
+        const validPostNews =
+            result.mode === "POST_NEWS" &&
+            result.status === "CONFIRMED";
+
+        if (!validPreNews && !validPostNews) {
+            return false;
+        }
+
+        if (isDuplicate(result)) {
             return false;
         }
 
         const added = RYHistory.add({
             timestamp: result.timestamp,
+            eventTimestamp: result.eventTimestamp,
             event: result.event,
             direction: result.direction,
+            mode: result.mode,
             status: result.status,
             reason: result.reason,
             source: result.source
         });
-
-        if (added) {
-            publishedKeys.add(key);
-        }
 
         return added;
     }
@@ -503,14 +653,15 @@ const RYNewsEngine = (() => {
                 direction: result.direction,
                 timestamp: result.timestamp,
                 event: result.event || "Unknown event",
+                mode: result.mode,
                 status: result.status,
-                reason: result.reason
+                reason: result.reason,
+                score: result.score,
+                source: result.source
             });
         }
 
-        if (result.status === "CONFIRMED") {
-            publishHistory(result);
-        }
+        publishHistory(result);
 
         console.log("RY News Analysis:", result);
 
