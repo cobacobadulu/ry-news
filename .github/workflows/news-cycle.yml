@@ -3,7 +3,7 @@ name: RY News - Automatic Data Cycle
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "*/5 * * * *"
 
   workflow_dispatch:
 
@@ -53,18 +53,12 @@ jobs:
           data_dir = Path("data")
           data_dir.mkdir(exist_ok=True)
 
-          # ECONOMIC CALENDAR
-
           calendar_payload = fetch_calendar()
 
           if not calendar_payload:
-              raise SystemExit(
-                  "Economic calendar API unavailable."
-              )
+              raise SystemExit("Economic calendar API unavailable.")
 
-          events = prepare_calendar(
-              calendar_payload["data"]
-          )
+          events = prepare_calendar(calendar_payload["data"])
 
           calendar_output = {
               "updated_at": now,
@@ -75,15 +69,9 @@ jobs:
           }
 
           (data_dir / "news-calendar.json").write_text(
-              json.dumps(
-                  calendar_output,
-                  indent=2,
-                  ensure_ascii=False
-              ),
+              json.dumps(calendar_output, indent=2, ensure_ascii=False),
               encoding="utf-8"
           )
-
-          # GOLD MARKET DATA
 
           gold = fetch_gold_price()
           intraday = fetch_gold_intraday()
@@ -92,19 +80,13 @@ jobs:
               "updated_at": now,
               "source": "XAUS",
               "symbol": "XAUUSD",
-              "status": (
-                  "fresh" if gold else "unavailable"
-              ),
+              "status": "fresh" if gold else "unavailable",
               "price": gold,
               "intraday": intraday
           }
 
           (data_dir / "market-state.json").write_text(
-              json.dumps(
-                  market_output,
-                  indent=2,
-                  ensure_ascii=False
-              ),
+              json.dumps(market_output, indent=2, ensure_ascii=False),
               encoding="utf-8"
           )
 
