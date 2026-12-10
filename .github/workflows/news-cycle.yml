@@ -2,10 +2,9 @@ name: RY News - Automatic Cycle
 
 on:
   schedule:
-    # Berjalan setiap 30 menit
+    # Berjalan setiap 30 menit (UTC)
     - cron: "*/30 * * * *"
 
-  # Bisa dijalankan manual dari GitHub Actions
   workflow_dispatch:
 
 permissions:
@@ -17,7 +16,7 @@ concurrency:
 
 jobs:
   validate-engine:
-    name: Validate Python Engine
+    name: Validate RY News Engine
     runs-on: ubuntu-latest
 
     steps:
@@ -29,11 +28,35 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Check Python Files
+      - name: Validate Python Syntax
         run: |
           python -m compileall -q engine
 
+      - name: Validate Signal History JSON
+        run: |
+          python -c "import json; json.load(open('data/signal-history.json', encoding='utf-8'))"
+          echo "Signal history JSON is valid."
+
+      - name: Test Analyzer
+        run: |
+          python -c "from engine.analyzer import analyze_pre_news, analyze_post_news; print('Analyzer imports successfully.')"
+
+      - name: Test News Calendar
+        run: |
+          python -c "from engine.news_calendar import prepare_calendar, get_upcoming_events; print('News calendar imports successfully.')"
+
+      - name: Test Market Data
+        run: |
+          python -c "from engine.market_data import calculate_market_reaction; print(calculate_market_reaction(2650, 2655))"
+
       - name: Workflow Status
         run: |
-          echo "RY News engine validation completed."
-          echo "Next step: connect calendar, market data, and analyzer."
+          echo "================================"
+          echo "RY NEWS ENGINE VALIDATION"
+          echo "================================"
+          echo "Python syntax: OK"
+          echo "History JSON: OK"
+          echo "Analyzer: OK"
+          echo "News calendar: OK"
+          echo "Market data module: OK"
+          echo "================================"
