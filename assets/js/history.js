@@ -7,10 +7,6 @@
 
 const RYHistory = (() => {
 
-    /* =====================================
-       CONFIGURATION
-    ===================================== */
-
     const CONFIG = {
         historyURL: "data/signal-history.json",
         timezone: "Asia/Jakarta",
@@ -19,18 +15,8 @@ const RYHistory = (() => {
         maxRecords: 5000
     };
 
-
-    /* =====================================
-       STATE
-    ===================================== */
-
     let records = [];
     let initialized = false;
-
-
-    /* =====================================
-       DOM ELEMENTS
-    ===================================== */
 
     const historyList = document.getElementById("history-list");
 
@@ -38,6 +24,38 @@ const RYHistory = (() => {
     /* =====================================
        HELPERS
     ===================================== */
+
+    function createId() {
+        return "ry-" +
+            Date.now().toString(36) +
+            "-" +
+            Math.random().toString(36).slice(2, 9);
+    }
+
+
+    function parseTimestamp(record) {
+        if (record.timestamp) {
+            const date = new Date(record.timestamp);
+
+            if (!Number.isNaN(date.getTime())) {
+                return date;
+            }
+        }
+
+        if (record.date && record.time) {
+            const value =
+                `${record.date}T${record.time}:00+07:00`;
+
+            const date = new Date(value);
+
+            if (!Number.isNaN(date.getTime())) {
+                return date;
+            }
+        }
+
+        return null;
+    }
+
 
     function formatWIB(timestamp) {
         const date = new Date(timestamp);
@@ -63,13 +81,14 @@ const RYHistory = (() => {
             return null;
         }
 
-        const direction = String(record.direction || "")
-            .toUpperCase();
+        const direction = String(
+            record.direction || record.signal || ""
+        ).toUpperCase();
 
         const event = String(record.event || "")
             .toUpperCase();
 
-        const timestamp = new Date(record.timestamp);
+        const timestamp = parseTimestamp(record);
 
         if (!CONFIG.supportedSignals.includes(direction)) {
             return null;
@@ -79,7 +98,7 @@ const RYHistory = (() => {
             return null;
         }
 
-        if (Number.isNaN(timestamp.getTime())) {
+        if (!timestamp) {
             return null;
         }
 
@@ -88,18 +107,14 @@ const RYHistory = (() => {
             timestamp: timestamp.toISOString(),
             event,
             direction,
-            status: String(record.status || "RECORDED"),
+            status: String(
+                record.status || "RECORDED"
+            ).toUpperCase(),
             reason: String(record.reason || ""),
-            source: String(record.source || "UNSPECIFIED")
+            source: String(
+                record.source || "UNSPECIFIED"
+            ).toUpperCase()
         };
-    }
-
-
-    function createId() {
-        return "ry-" +
-            Date.now().toString(36) +
-            "-" +
-            Math.random().toString(36).slice(2, 9);
     }
 
 
@@ -113,7 +128,8 @@ const RYHistory = (() => {
             (
                 item.timestamp === record.timestamp &&
                 item.event === record.event &&
-                item.direction === record.direction
+                item.direction === record.direction &&
+                item.source === record.source
             )
         );
     }
@@ -142,7 +158,7 @@ const RYHistory = (() => {
         if (!records.length) {
             historyList.innerHTML = `
                 <div class="empty-state">
-                    No verified historical signals available yet.
+                    No historical signals available yet.
                 </div>
             `;
             return;
@@ -168,7 +184,12 @@ const RYHistory = (() => {
                 record.direction === "SELL" ? "signal-sell" :
                 "signal-wait";
 
-            row.append(date, event, signal);
+            const status = document.createElement("span");
+            status.className = "history-status";
+            status.textContent = record.status;
+
+            row.append(date, event, signal, status);
+
             historyList.appendChild(row);
         });
     }
@@ -180,9 +201,10 @@ const RYHistory = (() => {
 
     async function load() {
         try {
-            const response = await fetch(CONFIG.historyURL, {
-                cache: "no-store"
-            });
+            const response = await fetch(
+                CONFIG.historyURL,
+                { cache: "no-store" }
+            );
 
             if (!response.ok) {
                 throw new Error(
@@ -193,7 +215,9 @@ const RYHistory = (() => {
             const data = await response.json();
 
             if (!Array.isArray(data)) {
-                throw new Error("Invalid history JSON format.");
+                throw new Error(
+                    "Invalid history JSON format."
+                );
             }
 
             records = data
@@ -212,7 +236,10 @@ const RYHistory = (() => {
             return records;
 
         } catch (error) {
-            console.warn("RY News History:", error.message);
+            console.warn(
+                "RY News History:",
+                error.message
+            );
 
             records = [];
             render();
@@ -232,12 +259,16 @@ const RYHistory = (() => {
         const normalized = normalizeRecord(record);
 
         if (!normalized) {
-            console.warn("RY News: Invalid history record.");
+            console.warn(
+                "RY News: Invalid history record."
+            );
             return false;
         }
 
         if (isDuplicate(normalized)) {
-            console.warn("RY News: Duplicate record ignored.");
+            console.warn(
+                "RY News: Duplicate record ignored."
+            );
             return false;
         }
 
@@ -251,11 +282,15 @@ const RYHistory = (() => {
 
 
     /* =====================================
-       SAVE LOCAL BACKUP
+       EXPORT JSON BACKUP
     ===================================== */
 
     function exportJSON() {
-        const content = JSON.stringify(records, null, 2);
+        const content = JSON.stringify(
+            records,
+            null,
+            2
+        );
 
         const blob = new Blob(
             [content],
@@ -265,6 +300,7 @@ const RYHistory = (() => {
         const url = URL.createObjectURL(blob);
 
         const link = document.createElement("a");
+
         link.href = url;
         link.download = "ry-news-signal-history.json";
 
@@ -277,7 +313,7 @@ const RYHistory = (() => {
 
 
     /* =====================================
-       FILTER HISTORY BY DATE
+       FILTER BY DATE
     ===================================== */
 
     function getByDate(startDate, endDate) {
@@ -294,7 +330,8 @@ const RYHistory = (() => {
         return records.filter(record => {
             const timestamp = new Date(record.timestamp);
 
-            return timestamp >= start && timestamp <= end;
+            return timestamp >= start &&
+                timestamp <= end;
         });
     }
 
