@@ -1,26 +1,25 @@
-name: RY News - Automatic Cycle
+
+name: RY News - Automatic Data Cycle
 
 on:
   schedule:
-    # Berjalan setiap 30 menit (UTC)
     - cron: "*/30 * * * *"
 
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ry-news-cycle
   cancel-in-progress: false
 
 jobs:
-  validate-engine:
-    name: Validate RY News Engine
+  update-market-data:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Python
@@ -28,35 +27,110 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate Python Syntax
+      - name: Validate Python engines
         run: |
           python -m compileall -q engine
 
-      - name: Validate Signal History JSON
+      - name: Fetch economic calendar and gold prices
         run: |
-          python -c "import json; json.load(open('data/signal-history.json', encoding='utf-8'))"
-          echo "Signal history JSON is valid."
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from datetime import datetime, timezone
 
-      - name: Test Analyzer
-        run: |
-          python -c "from engine.analyzer import analyze_pre_news, analyze_post_news; print('Analyzer imports successfully.')"
+          from engine.news_calendar import (
+              fetch_calendar,
+              prepare_calendar
+          )
 
-      - name: Test News Calendar
-        run: |
-          python -c "from engine.news_calendar import prepare_calendar, get_upcoming_events; print('News calendar imports successfully.')"
+          from engine.market_data import (
+              fetch_gold_price,
+              fetch_gold_intraday
+          )
 
-      - name: Test Market Data
-        run: |
-          python -c "from engine.market_data import calculate_market_reaction; print(calculate_market_reaction(2650, 2655))"
+          now = datetime.now(timezone.utc).isoformat()
 
-      - name: Workflow Status
+          data_dir = Path("data")
+          data_dir.mkdir(exist_ok=True)
+
+          # ECONOMIC CALENDAR
+
+          calendar_payload = fetch_calendar()
+
+          if not calendar_payload:
+              raise SystemExit(
+                  "Economic calendar API unavailable."
+              )
+
+          events = prepare_calendar(
+              calendar_payload["data"]
+          )
+
+          calendar_output = {
+              "updated_at": now,
+              "source": "XOOMAR",
+              "timezone": "Asia/Jakarta",
+              "count": len(events),
+              "events": events
+          }
+
+          (data_dir / "news-calendar.json").write_text(
+              json.dumps(
+                  calendar_output,
+                  indent=2,
+                  ensure_ascii=False
+              ),
+              encoding="utf-8"
+          )
+
+          # GOLD MARKET DATA
+
+          gold = fetch_gold_price()
+          intraday = fetch_gold_intraday()
+
+          market_output = {
+              "updated_at": now,
+              "source": "XAUS",
+              "symbol": "XAUUSD",
+              "status": (
+                  "fresh" if gold else "unavailable"
+              ),
+              "price": gold,
+              "intraday": intraday
+          }
+
+          (data_dir / "market-state.json").write_text(
+              json.dumps(
+                  market_output,
+                  indent=2,
+                  ensure_ascii=False
+              ),
+              encoding="utf-8"
+          )
+
+          print("Calendar events:", len(events))
+          print("Gold price:", gold)
+          print(
+              "Intraday observations:",
+              intraday["count"] if intraday else 0
+          )
+          PY
+
+      - name: Validate generated JSON
         run: |
-          echo "================================"
-          echo "RY NEWS ENGINE VALIDATION"
-          echo "================================"
-          echo "Python syntax: OK"
-          echo "History JSON: OK"
-          echo "Analyzer: OK"
-          echo "News calendar: OK"
-          echo "Market data module: OK"
-          echo "================================"
+          python -m json.tool data/news-calendar.json > /dev/null
+          python -m json.tool data/market-state.json > /dev/null
+
+      - name: Save updated data to repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add data/news-calendar.json data/market-state.json
+
+          if git diff --cached --quiet; then
+            echo "No data changes to commit."
+          else
+            git commit -m "Update RY News market data"
+            git push
+          fi
