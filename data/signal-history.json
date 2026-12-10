@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "date": "2026-12-04",
+    "time": "20:30",
+    "timezone": "WIB",
+    "event": "NFP",
+    "signal": "BUY",
+    "status": "HISTORICAL",
+    "source": "USER_PROVIDED"
+  },
+  {
+    "date": "2026-12-10",
+    "time": "02:00",
+    "timezone": "WIB",
+    "event": "FOMC",
+    "signal": "SELL",
+    "status": "HISTORICAL",
+    "source": "USER_PROVIDED"
+  }
+]
