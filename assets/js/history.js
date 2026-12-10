@@ -1,3 +1,4 @@
+
 /* =========================================
    RY NEWS - GOLD INTELLIGENCE
    Signal History Manager
@@ -12,6 +13,7 @@ const RYHistory = (() => {
         timezone: "Asia/Jakarta",
         supportedEvents: ["NFP", "CPI", "PPI", "PCE", "FOMC"],
         supportedSignals: ["BUY", "SELL", "WAIT"],
+        supportedModes: ["PRE_NEWS", "POST_NEWS", "HISTORICAL"],
         maxRecords: 5000
     };
 
@@ -43,10 +45,12 @@ const RYHistory = (() => {
         }
 
         if (record.date && record.time) {
-            const value =
-                `${record.date}T${record.time}:00+07:00`;
+            const timezone =
+                record.timezone === "UTC" ? "+00:00" : "+07:00";
 
-            const date = new Date(value);
+            const date = new Date(
+                `${record.date}T${record.time}:00${timezone}`
+            );
 
             if (!Number.isNaN(date.getTime())) {
                 return date;
@@ -76,6 +80,25 @@ const RYHistory = (() => {
     }
 
 
+    function normalizeMode(record) {
+        const mode = String(record.mode || "")
+            .toUpperCase();
+
+        if (CONFIG.supportedModes.includes(mode)) {
+            return mode;
+        }
+
+        const status = String(record.status || "")
+            .toUpperCase();
+
+        if (status === "HISTORICAL") {
+            return "HISTORICAL";
+        }
+
+        return "POST_NEWS";
+    }
+
+
     function normalizeRecord(record) {
         if (!record || typeof record !== "object") {
             return null;
@@ -102,18 +125,41 @@ const RYHistory = (() => {
             return null;
         }
 
+        const eventTimestamp = record.eventTimestamp
+            ? new Date(record.eventTimestamp)
+            : null;
+
         return {
             id: String(record.id || createId()),
+
             timestamp: timestamp.toISOString(),
+
+            eventTimestamp:
+                eventTimestamp &&
+                !Number.isNaN(eventTimestamp.getTime())
+                    ? eventTimestamp.toISOString()
+                    : null,
+
             event,
             direction,
+
+            mode: normalizeMode(record),
+
             status: String(
                 record.status || "RECORDED"
             ).toUpperCase(),
+
             reason: String(record.reason || ""),
+
             source: String(
                 record.source || "UNSPECIFIED"
-            ).toUpperCase()
+            ).toUpperCase(),
+
+            score: Number.isFinite(Number(record.score))
+                && record.score !== null
+                && record.score !== ""
+                    ? Number(record.score)
+                    : null
         };
     }
 
@@ -123,15 +169,20 @@ const RYHistory = (() => {
     ===================================== */
 
     function isDuplicate(record) {
-        return records.some(item =>
-            item.id === record.id ||
-            (
+        return records.some(item => {
+
+            if (item.id === record.id) {
+                return true;
+            }
+
+            return (
                 item.timestamp === record.timestamp &&
                 item.event === record.event &&
                 item.direction === record.direction &&
+                item.mode === record.mode &&
                 item.source === record.source
-            )
-        );
+            );
+        });
     }
 
 
@@ -167,6 +218,7 @@ const RYHistory = (() => {
         historyList.replaceChildren();
 
         records.forEach(record => {
+
             const row = document.createElement("div");
             row.className = "history-row";
 
@@ -184,11 +236,16 @@ const RYHistory = (() => {
                 record.direction === "SELL" ? "signal-sell" :
                 "signal-wait";
 
+            const mode = document.createElement("span");
+            mode.className = "history-mode";
+            mode.textContent =
+                record.mode.replace("_", "-");
+
             const status = document.createElement("span");
             status.className = "history-status";
             status.textContent = record.status;
 
-            row.append(date, event, signal, status);
+            row.append(date, event, signal, mode, status);
 
             historyList.appendChild(row);
         });
@@ -337,6 +394,20 @@ const RYHistory = (() => {
 
 
     /* =====================================
+       FILTER BY MODE
+    ===================================== */
+
+    function getByMode(mode) {
+        const normalizedMode = String(mode || "")
+            .toUpperCase();
+
+        return records.filter(record =>
+            record.mode === normalizedMode
+        );
+    }
+
+
+    /* =====================================
        PUBLIC API
     ===================================== */
 
@@ -346,6 +417,7 @@ const RYHistory = (() => {
         render,
         exportJSON,
         getByDate,
+        getByMode,
 
         getAll() {
             return [...records];
