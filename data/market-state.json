@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-10T07:50:54.217609+00:00",
+  "updated_at": "2026-12-10T07:51:16.428739+00:00",
   "source": "XAUS",
   "symbol": "XAUUSD",
   "status": "fresh",
@@ -7,7 +7,7 @@
     "symbol": "XAUUSD",
     "price": 3772.51,
     "timestamp": "2026-12-10T07:50:32.012000+00:00",
-    "age_seconds": 23.01,
+    "age_seconds": 45.4,
     "source": "XAUS",
     "status": "fresh",
     "currency": "USD",
@@ -18,7 +18,7 @@
     "source": "XAUS",
     "status": "fresh",
     "interval_seconds": 300,
-    "count": 287,
+    "count": 288,
     "points": [
       {
         "timestamp": "2026-12-09T07:55:15+00:00",
@@ -1454,6 +1454,11 @@
         "timestamp": "2026-12-10T07:45:14+00:00",
         "unix_time": 1796888714,
         "price": 3774.06
+      },
+      {
+        "timestamp": "2026-12-10T07:50:15+00:00",
+        "unix_time": 1796889015,
+        "price": 3772.11
       }
     ]
   }
