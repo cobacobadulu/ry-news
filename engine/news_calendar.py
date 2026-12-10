@@ -1,7 +1,8 @@
+
 """
 RY NEWS - Economic News Calendar
 
-Mengelola kalender berita ekonomi utama Amerika Serikat.
+Manages major US economic news events.
 
 Supported:
 - NFP
@@ -10,16 +11,15 @@ Supported:
 - PCE
 - FOMC
 
-Timezone:
-- Internal: UTC
-- Dashboard: Asia/Jakarta (WIB)
+Internal timezone: UTC
+Dashboard timezone: Asia/Jakarta (WIB)
 
-Tidak membuat jadwal berita palsu.
-Jadwal harus berasal dari sumber kalender ekonomi valid.
+Event schedules must come from a valid calendar source.
+No fabricated schedules.
 """
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 
@@ -36,19 +36,21 @@ SUPPORTED_EVENTS = {
 
 PRE_NEWS_MINUTES = 30
 
+# Tolerance allows delayed scheduled workflow executions.
+PRE_NEWS_GRACE_MINUTES = 35
+
+# POST-NEWS processing window.
+POST_NEWS_LOOKBACK_MINUTES = 60
+
 
 def now_utc() -> datetime:
-    """Return current UTC time."""
     return datetime.now(UTC)
 
 
 def parse_datetime(value: Any) -> datetime:
     """
-    Parse ISO 8601 datetime and normalize to UTC.
-
-    Example:
-    2026-12-10T13:30:00Z
-    2026-12-10T20:30:00+07:00
+    Parse timezone-aware ISO 8601 datetime.
+    Normalize result to UTC.
     """
 
     if not isinstance(value, str) or not value.strip():
@@ -60,6 +62,7 @@ def parse_datetime(value: Any) -> datetime:
         parsed = datetime.fromisoformat(
             value.strip().replace("Z", "+00:00")
         )
+
     except ValueError as error:
         raise ValueError(
             "Format datetime tidak valid."
@@ -76,7 +79,6 @@ def parse_datetime(value: Any) -> datetime:
 def normalize_event(
     event: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Validate and normalize one economic event."""
 
     if not isinstance(event, dict):
         raise TypeError(
@@ -102,31 +104,40 @@ def normalize_event(
 
     return {
         "event": name,
+
+        "event_timestamp": release_time.isoformat(),
+
         "datetime_utc": release_time.isoformat(),
+
         "datetime_wib": release_time.astimezone(
             WIB
         ).isoformat(),
 
         "analysis_time_utc": analysis_time.isoformat(),
+
         "analysis_time_wib": analysis_time.astimezone(
             WIB
         ).isoformat(),
 
-        "currency": "USD",
-        "impact": "HIGH",
+        "currency": str(
+            event.get("currency") or "USD"
+        ).upper(),
+
+        "impact": str(
+            event.get("impact") or "HIGH"
+        ).upper(),
+
         "pre_news_minutes": PRE_NEWS_MINUTES,
-        "source": event.get("source", "unknown"),
+
+        "source": str(
+            event.get("source") or "UNKNOWN"
+        ),
     }
 
 
 def prepare_calendar(
     events: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """
-    Validate, normalize, and sort calendar events.
-
-    Invalid events are skipped.
-    """
 
     if not isinstance(events, list):
         raise TypeError(
@@ -136,12 +147,14 @@ def prepare_calendar(
     normalized = []
 
     for event in events:
+
         try:
             normalized.append(
                 normalize_event(event)
             )
 
         except (TypeError, ValueError) as error:
+
             print(
                 f"[RY NEWS] Event dilewati: {error}"
             )
@@ -156,9 +169,6 @@ def get_upcoming_events(
     events: List[Dict[str, Any]],
     hours: int = 168,
 ) -> List[Dict[str, Any]]:
-    """
-    Get economic events within the next specified hours.
-    """
 
     if hours < 0:
         raise ValueError(
@@ -166,6 +176,7 @@ def get_upcoming_events(
         )
 
     now = now_utc()
+
     limit = now + timedelta(hours=hours)
 
     calendar = prepare_calendar(events)
@@ -181,17 +192,19 @@ def get_upcoming_events(
 
 def get_analysis_ready_events(
     events: List[Dict[str, Any]],
-    window_minutes: int = 5,
+    window_minutes: int = 35,
 ) -> List[Dict[str, Any]]:
     """
-    Find events whose PRE-NEWS analysis time is due.
+    Find PRE-NEWS events that are due or recently missed.
 
     Example:
     Release: 20:30 WIB
     Analysis: 20:00 WIB
 
-    With window_minutes=5, an event becomes ready
-    when its analysis time is between now and 5 minutes ahead.
+    With a 35-minute grace period, an event remains
+    eligible until 35 minutes after its analysis time.
+
+    The caller must prevent duplicate processing.
     """
 
     if window_minutes < 0:
@@ -200,10 +213,6 @@ def get_analysis_ready_events(
         )
 
     now = now_utc()
-
-    window_end = now + timedelta(
-        minutes=window_minutes
-    )
 
     calendar = prepare_calendar(events)
 
@@ -215,20 +224,31 @@ def get_analysis_ready_events(
             event["analysis_time_utc"]
         )
 
-        if now <= analysis_time <= window_end:
-            ready.append(event)
+        release_time = parse_datetime(
+            event["datetime_utc"]
+        )
+
+        grace_end = analysis_time + timedelta(
+            minutes=window_minutes
+        )
+
+        # Do not run PRE-NEWS after the actual release.
+        if analysis_time <= now <= grace_end:
+            if now < release_time:
+                ready.append(event)
 
     return ready
 
 
 def get_released_events(
     events: List[Dict[str, Any]],
-    lookback_minutes: int = 60,
+    lookback_minutes: int = POST_NEWS_LOOKBACK_MINUTES,
 ) -> List[Dict[str, Any]]:
     """
-    Find events released within the lookback period.
+    Find recently released events eligible for POST-NEWS.
 
-    These events can be processed by POST-NEWS analysis.
+    The caller must verify that actual economic data
+    and XAUUSD reaction are available before analysis.
     """
 
     if lookback_minutes < 0:
@@ -260,10 +280,10 @@ def get_released_events(
 
 def get_event_status(
     event: Dict[str, Any],
-    current_time: datetime = None,
+    current_time: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     """
-    Determine the current lifecycle status of an event.
+    Determine event lifecycle.
 
     Possible statuses:
     - UPCOMING
@@ -306,19 +326,19 @@ def get_event_status(
 
 if __name__ == "__main__":
 
-    # Contoh format pengujian saja.
-    # Bukan jadwal berita resmi.
+    # TEST DATA ONLY.
+    # These are not official economic release schedules.
 
     sample_calendar = [
         {
             "event": "CPI",
             "datetime": "2026-12-15T13:30:00Z",
-            "source": "test",
+            "source": "TEST",
         },
         {
             "event": "NFP",
             "datetime": "2027-01-08T13:30:00Z",
-            "source": "test",
+            "source": "TEST",
         },
     ]
 
@@ -326,17 +346,7 @@ if __name__ == "__main__":
     print(get_upcoming_events(sample_calendar))
 
     print("\nPRE-NEWS READY EVENTS")
-    print(
-        get_analysis_ready_events(
-            sample_calendar,
-            window_minutes=5,
-        )
-    )
+    print(get_analysis_ready_events(sample_calendar))
 
     print("\nRECENTLY RELEASED EVENTS")
-    print(
-        get_released_events(
-            sample_calendar,
-            lookback_minutes=60,
-        )
-    )
+    print(get_released_events(sample_calendar))
