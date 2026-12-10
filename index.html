@@ -1,286 +1,355 @@
-<!DOCTYPE html>  <html lang="id">  
-<head>  
-    <meta charset="UTF-8">  
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">  <title>ry News | Gold Intelligence</title>  
 
-<meta name="description" content="ry News - Gold market intelligence, economic news analysis, and XAUUSD trading signals.">  
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<meta name="theme-color" content="#080808">  
+    <title>ry News | Gold Intelligence</title>
+    <meta name="description" content="ry News - Gold market intelligence, economic news analysis, and XAUUSD trading signals.">
+    <meta name="theme-color" content="#080808">
 
-<!-- Favicon -->  
-<link rel="icon" type="image/png" href="assets/images/ry.png">  
+    <link rel="icon" type="image/png" href="assets/images/ry.png">
 
-<!-- Google Fonts -->  
-<link rel="preconnect" href="https://fonts.googleapis.com">  
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>  
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">  
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-<!-- Main CSS -->  
-<link rel="stylesheet" href="assets/css/style.css">
+    <link rel="stylesheet" href="assets/css/style.css">
+</head>
 
-</head>  <body>  <!-- Background Effects -->  
-<div class="background-effects">  
-    <div class="glow glow-one"></div>  
-    <div class="glow glow-two"></div>  
-</div>  
+<body>
 
-<!-- Main Container -->  
-<div class="app-container">  
+<div class="background-effects">
+    <div class="glow glow-one"></div>
+    <div class="glow glow-two"></div>
+</div>
 
-    <!-- Header -->  
-    <header class="main-header">  
+<div class="app-container">
 
-        <div class="brand">  
-            <img src="assets/images/ry.png" alt="ry News Logo">  
+    <!-- HEADER -->
+    <header class="main-header">
+        <a href="#dashboard" class="brand">
+            <img src="assets/images/ry.png" alt="ry News Logo">
+            <div class="brand-info">
+                <h1>ry<span>News</span></h1>
+                <p>GOLD INTELLIGENCE</p>
+            </div>
+        </a>
 
-            <div class="brand-info">  
-                <h1>ry<span>News</span></h1>  
-                <p>GOLD INTELLIGENCE</p>  
-            </div>  
-        </div>  
+        <div class="header-right">
+            <div class="market-status">
+                <span class="status-dot"></span>
+                <span>MARKET MONITORING</span>
+            </div>
 
-        <div class="header-right">  
-            <div class="market-status">  
-                <span class="status-dot"></span>  
-                <span>MARKET MONITORING</span>  
-            </div>  
+            <div class="header-time">
+                <span id="current-date">--</span>
+                <strong id="current-time">--:--:-- WIB</strong>
+            </div>
+        </div>
+    </header>
 
-            <div class="header-time">  
-                <span id="current-date">--</span>  
-                <strong id="current-time">--:--:-- WIB</strong>  
-            </div>  
-        </div>  
+    <!-- NAVIGATION -->
+    <nav class="main-navigation">
+        <a href="#dashboard" class="nav-link active">Overview</a>
+        <a href="#signal" class="nav-link">AI Signal</a>
+        <a href="#economic-news" class="nav-link">Economic News</a>
+        <a href="#history" class="nav-link">History</a>
+    </nav>
 
-    </header>  
+    <main>
 
-    <!-- Navigation -->  
-    <nav class="main-navigation">  
-        <a href="#dashboard" class="nav-link active">Dashboard</a>  
-        <a href="#signal" class="nav-link">Signal</a>  
-        <a href="#economic-news" class="nav-link">Economic News</a>  
-        <a href="#history" class="nav-link">History</a>  
-    </nav>  
+        <!-- SECTION 1: DASHBOARD -->
+        <section id="dashboard" class="page-section dashboard-section">
 
-    <!-- Dashboard -->  
-    <main id="dashboard">  
+            <div class="section-inner">
 
-        <!-- Welcome Section -->  
-        <section class="welcome-section">  
-            <div>  
-                <span class="section-eyebrow">XAUUSD MARKET INTELLIGENCE</span>  
-                <h2>Gold Market <span>Overview</span></h2>  
-                <p>Monitor economic events and gold market direction.</p>  
-            </div>  
+                <div class="welcome-section">
+                    <div>
+                        <span class="section-eyebrow">XAUUSD MARKET INTELLIGENCE</span>
+                        <h2>Understand the Market.<br><span>Trade with Intelligence.</span></h2>
+                        <p>Real-time gold monitoring and economic news analysis.</p>
+                    </div>
 
-            <div class="update-indicator">  
-                <span class="status-dot"></span>  
-                <span>Auto Analysis: Every 30 Minutes</span>  
-            </div>  
-        </section>  
+                    <div class="update-indicator">
+                        <span class="status-dot"></span>
+                        <span>Auto Analysis: Every 30 Minutes</span>
+                    </div>
+                </div>
 
-        <!-- Market Overview -->  
-        <section class="market-grid">  
+                <div class="market-intro">
+                    <span class="market-intro-label">LIVE GOLD MARKET</span>
+                    <span class="market-intro-line"></span>
+                    <span class="market-intro-symbol">XAUUSD / USD</span>
+                </div>
 
-            <article class="info-card market-card">  
-                <div class="card-heading">  
-                    <span>XAUUSD</span>  
-                    <span class="card-icon">◆</span>  
-                </div>  
+                <div class="market-grid">
 
-                <h3 id="gold-price">Loading...</h3>  
-                <p class="card-description">Gold Spot Price</p>  
-                <div class="market-footer">  
-                    <span id="gold-change">Waiting for data</span>  
-                </div>  
-            </article>  
+                    <article class="info-card market-card">
+                        <div class="card-heading">
+                            <span>GOLD SPOT PRICE</span>
+                            <span class="card-icon">◆</span>
+                        </div>
+                        <h3 id="gold-price">Loading...</h3>
+                        <p class="card-description">XAUUSD Current Price</p>
+                        <div class="market-footer">
+                            <span id="gold-change">Waiting for data</span>
+                        </div>
+                    </article>
 
-            <article class="info-card">  
-                <div class="card-heading">  
-                    <span>MARKET TREND</span>  
-                    <span class="card-icon">↗</span>  
-                </div>  
+                    <article class="info-card">
+                        <div class="card-heading">
+                            <span>MARKET TREND</span>
+                            <span class="card-icon">↗</span>
+                        </div>
+                        <h3 id="market-trend">WAIT</h3>
+                        <p class="card-description">Current market direction</p>
+                        <div class="market-footer">
+                            <span id="trend-description">Awaiting analysis</span>
+                        </div>
+                    </article>
 
-                <h3 id="market-trend">WAIT</h3>  
-                <p class="card-description">Current market direction</p>  
-                <div class="market-footer">  
-                    <span id="trend-description">Awaiting analysis</span>  
-                </div>  
-            </article>  
+                    <article class="info-card">
+                        <div class="card-heading">
+                            <span>UPCOMING NEWS</span>
+                            <span class="card-icon">◷</span>
+                        </div>
+                        <h3 id="upcoming-news-count">--</h3>
+                        <p class="card-description">Major economic events</p>
+                        <div class="market-footer">
+                            <span>High impact only</span>
+                        </div>
+                    </article>
 
-            <article class="info-card">  
-                <div class="card-heading">  
-                    <span>UPCOMING NEWS</span>  
-                    <span class="card-icon">◷</span>  
-                </div>  
+                </div>
 
-                <h3 id="upcoming-news-count">--</h3>  
-                <p class="card-description">Major economic events</p>  
-                <div class="market-footer">  
-                    <span>High impact only</span>  
-                </div>  
-            </article>  
+                <a href="#signal" class="hero-link">
+                    Explore AI Market Signal <span>↗</span>
+                </a>
 
-        </section>  
+            </div>
 
-        <!-- Main Signal -->  
-        <section id="signal" class="signal-section">  
+            <div class="section-number">01 / 04</div>
+        </section>
 
-            <div class="section-heading">  
-                <div>  
-                    <span class="section-eyebrow">AI MARKET ANALYSIS</span>  
-                    <h2>Latest <span>Signal</span></h2>  
-                </div>  
 
-                <span class="live-label">  
-                    <span class="status-dot"></span>  
-                    LIVE MONITOR  
-                </span>  
-            </div>  
+        <!-- SECTION 2: SIGNAL -->
+        <section id="signal" class="page-section signal-section">
 
-            <div class="signal-card">  
+            <div class="section-inner">
 
-                <div class="signal-top">  
-                    <div>  
-                        <span class="signal-label">XAUUSD DIRECTION</span>  
-                        <h3 id="signal-direction">WAIT</h3>  
-                    </div>  
+                <div class="section-heading">
+                    <div>
+                        <span class="section-eyebrow">AI MARKET INTELLIGENCE</span>
+                        <h2>Market <span>Signal.</span></h2>
+                        <p class="section-subtitle">A focused view of the latest XAUUSD analysis.</p>
+                    </div>
 
-                    <div class="signal-symbol">Au</div>  
-                </div>  
+                    <span class="live-label">
+                        <span class="status-dot"></span>
+                        LIVE MONITOR
+                    </span>
+                </div>
 
-                <div class="signal-divider"></div>  
+                <div class="signal-card">
 
-                <div class="signal-details">  
-                    <div>  
-                        <span>Analysis Time</span>  
-                        <strong id="signal-time">Waiting...</strong>  
-                    </div>  
+                    <div class="signal-top">
+                        <div>
+                            <span class="signal-label">XAUUSD DIRECTION</span>
+                            <h3 id="signal-direction">WAIT</h3>
+                        </div>
 
-                    <div>  
-                        <span>News Event</span>  
-                        <strong id="signal-event">No active event</strong>  
-                    </div>  
+                        <div class="signal-symbol">Au</div>
+                    </div>
 
-                    <div>  
-                        <span>Analysis Status</span>  
-                        <strong id="signal-status">Waiting for analysis</strong>  
-                    </div>  
-                </div>  
+                    <div class="signal-divider"></div>
 
-                <div class="signal-reason">  
-                    <span>ANALYSIS SUMMARY</span>  
-                    <p id="signal-reason">  
-                        The system is waiting for market and economic news data.  
-                    </p>  
-                </div>  
+                    <div class="signal-details">
 
-            </div>  
+                        <div>
+                            <span>Analysis Time</span>
+                            <strong id="signal-time">Waiting...</strong>
+                        </div>
 
-        </section>  
+                        <div>
+                            <span>News Event</span>
+                            <strong id="signal-event">No active event</strong>
+                        </div>
 
-        <!-- Economic News -->  
-        <section id="economic-news" class="news-section">  
+                        <div>
+                            <span>Analysis Status</span>
+                            <strong id="signal-status">Waiting for analysis</strong>
+                        </div>
 
-            <div class="section-heading">  
-                <div>  
-                    <span class="section-eyebrow">ECONOMIC CALENDAR</span>  
-                    <h2>Major <span>Economic News</span></h2>  
-                </div>  
+                    </div>
 
-                <span class="section-note">WIB · UTC+7</span>  
-            </div>  
+                    <div class="signal-reason">
+                        <span>ANALYSIS SUMMARY</span>
+                        <p id="signal-reason">
+                            The system is waiting for market and economic news data.
+                        </p>
+                    </div>
 
-            <div class="news-card">  
+                </div>
 
-                <div class="news-table-header">  
-                    <span>EVENT</span>  
-                    <span>DATE & TIME</span>  
-                    <span>IMPACT</span>  
-                    <span>STATUS</span>  
-                </div>  
+                <div class="signal-bottom-note">
+                    <span>RY NEWS / GOLD INTELLIGENCE</span>
+                    <span>Market analysis, not a guarantee of results.</span>
+                </div>
 
-                <div id="news-list" class="news-list">  
-                    <div class="empty-state">  
-                        Loading economic calendar...  
-                    </div>  
-                </div>  
+            </div>
 
-            </div>  
+            <div class="section-number">02 / 04</div>
+        </section>
 
-            <div class="tracked-events">  
-                <span>TRACKED EVENTS</span>  
-                <div class="event-tags">  
-                    <span>NFP</span>  
-                    <span>CPI</span>  
-                    <span>PPI</span>  
-                    <span>PCE</span>  
-                    <span>FOMC</span>  
-                </div>  
-            </div>  
 
-        </section>  
+        <!-- SECTION 3: ECONOMIC NEWS -->
+        <section id="economic-news" class="page-section news-section">
 
-        <!-- Signal History -->  
-        <section id="history" class="history-section">  
+            <div class="section-inner">
 
-            <div class="section-heading">  
-                <div>  
-                    <span class="section-eyebrow">PREVIOUS ANALYSIS</span>  
-                    <h2>Signal <span>History</span></h2>  
-                </div>  
+                <div class="section-heading">
+                    <div>
+                        <span class="section-eyebrow">GLOBAL ECONOMIC CALENDAR</span>
+                        <h2>Major <span>Economic News.</span></h2>
+                        <p class="section-subtitle">Monitor high-impact events that may influence gold.</p>
+                    </div>
 
-                <span class="section-note">January 2026 - Present</span>  
-            </div>  
+                    <span class="section-note">WIB · UTC+7</span>
+                </div>
 
-            <div class="history-card">  
+                <div class="news-card">
 
-                <div class="history-table-header">  
-                    <span>DATE & TIME</span>  
-                    <span>NEWS EVENT</span>  
-                    <span>SIGNAL</span>  
-                </div>  
+                    <div class="news-table-header">
+                        <span>EVENT</span>
+                        <span>DATE & TIME</span>
+                        <span>IMPACT</span>
+                        <span>STATUS</span>
+                    </div>
 
-                <div id="history-list" class="history-list">  
-                    <div class="empty-state">  
-                        No historical signal data available yet.  
-                    </div>  
-                </div>  
+                    <div id="news-list" class="news-list">
+                        <div class="empty-state">
+                            Loading economic calendar...
+                        </div>
+                    </div>
 
-            </div>  
+                </div>
 
-            <p class="history-disclaimer">  
-                Historical signals are displayed only when verified records are available.  
-            </p>  
+                <div class="tracked-events">
+                    <span>TRACKED EVENTS</span>
 
-        </section>  
+                    <div class="event-tags">
+                        <span>NFP</span>
+                        <span>CPI</span>
+                        <span>PPI</span>
+                        <span>PCE</span>
+                        <span>FOMC</span>
+                    </div>
+                </div>
 
-    </main>  
+            </div>
 
-    <!-- Footer -->  
-    <footer class="main-footer">  
+            <div class="section-number">03 / 04</div>
+        </section>
 
-        <div class="footer-brand">  
-            <img src="assets/images/ry.png" alt="ry News">  
-            <span>ry<span>News</span></span>  
-        </div>  
 
-        <p>  
-            Gold Market Intelligence Platform  
-        </p>  
+        <!-- SECTION 4: HISTORY -->
+        <section id="history" class="page-section history-section">
 
-        <p class="footer-disclaimer">  
-            Market analysis is informational and does not guarantee future results.  
-            Always manage your trading risk.  
-        </p>  
+            <div class="section-inner">
 
-        <div class="footer-bottom">  
-            <span>© 2026 ry News. All rights reserved.</span>  
-            <span>POWERED BY GOLD INTELLIGENCE</span>  
-        </div>  
+                <div class="section-heading">
+                    <div>
+                        <span class="section-eyebrow">PREVIOUS ANALYSIS</span>
+                        <h2>Signal <span>History.</span></h2>
+                        <p class="section-subtitle">Review recorded predictions and previous analysis.</p>
+                    </div>
 
-    </footer>  
+                    <span class="section-note">January 2026 - Present</span>
+                </div>
+
+                <div class="history-card">
+
+                    <div class="history-table-header">
+                        <span>DATE & TIME</span>
+                        <span>NEWS EVENT</span>
+                        <span>SIGNAL</span>
+                    </div>
+
+                    <div id="history-list" class="history-list">
+                        <div class="empty-state">
+                            No historical signal data available yet.
+                        </div>
+                    </div>
+
+                </div>
+
+                <p class="history-disclaimer">
+                    Historical signals are displayed only when verified records are available.
+                </p>
+
+            </div>
+
+            <div class="section-number">04 / 04</div>
+        </section>
+
+    </main>
+
+
+    <!-- FOOTER -->
+    <footer class="main-footer">
+
+        <div class="footer-brand">
+            <img src="assets/images/ry.png" alt="ry News">
+            <span>ry<span>News</span></span>
+        </div>
+
+        <p>Gold Market Intelligence Platform</p>
+
+        <p class="footer-disclaimer">
+            Market analysis is informational and does not guarantee future results.
+            Always manage your trading risk.
+        </p>
+
+        <div class="footer-bottom">
+            <span>© 2026 ry News. All rights reserved.</span>
+            <span>POWERED BY GOLD INTELLIGENCE</span>
+        </div>
+
+    </footer>
 
 </div>
 
-<!-- JavaScript -->  <script src="assets/js/dashboard.js"></script>  <script src="assets/js/news-engine.js"></script>  <script src="assets/js/history.js"></script>  <script src="assets/js/app.js"></script>  </body>  
+<!-- UI REVEAL ANIMATION -->
+<script>
+(function () {
+    const sections = document.querySelectorAll(".page-section");
+
+    if (!("IntersectionObserver" in window)) {
+        sections.forEach(section => section.classList.add("is-visible"));
+        return;
+    }
+
+    const observer = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+            if (entry.isIntersecting) {
+                entry.target.classList.add("is-visible");
+            }
+        });
+    }, {
+        threshold: 0.12
+    });
+
+    sections.forEach(section => observer.observe(section));
+})();
+</script>
+
+<!-- EXISTING APPLICATION SCRIPTS -->
+<script src="assets/js/dashboard.js"></script>
+<script src="assets/js/news-engine.js"></script>
+<script src="assets/js/history.js"></script>
+<script src="assets/js/app.js"></script>
+
+</body>
 </html>
