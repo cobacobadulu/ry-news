@@ -71,8 +71,8 @@ jobs:
 
           payload = fetch_calendar()
 
-          if not payload:
-              raise SystemExit("Calendar API unavailable.")
+          if not payload or not isinstance(payload.get("data"), list):
+              raise SystemExit("Economic calendar API unavailable or invalid.")
 
           events = prepare_calendar(payload["data"])
 
@@ -84,7 +84,7 @@ jobs:
               "events": events
           })
 
-          # 2. FETCH GOLD MARKET DATA
+          # 2. FETCH GOLD AND MARKET INDICATORS
 
           gold = fetch_gold_price()
           intraday = fetch_gold_intraday()
@@ -102,15 +102,17 @@ jobs:
 
           write_json(DATA / "market-state.json", market_output)
 
-          # 3. CHECK THE FIVE-MINUTE PRE-NEWS WINDOW
+          # 3. LOAD EXISTING HISTORY
 
           history_path = DATA / "signal-history.json"
           history = read_json(history_path, [])
 
           if not isinstance(history, list):
-              history = []
+              raise SystemExit("Invalid signal-history.json format.")
 
           analysis_path = DATA / "analysis-state.json"
+
+          # 4. FIND EVENTS WITHIN THE PRE-NEWS WINDOW
 
           due_events = []
 
@@ -126,8 +128,7 @@ jobs:
                   event_time = event_time.astimezone(timezone.utc)
                   seconds_left = (event_time - now).total_seconds()
 
-                  # Run only before release, within five minutes.
-                  if 0 < seconds_left <= 5 * 60:
+                  if 0 < seconds_left <= 300:
                       due_events.append(event)
 
               except (KeyError, TypeError, ValueError):
@@ -135,7 +136,7 @@ jobs:
 
           due_events.sort(key=lambda item: item["event_timestamp"])
 
-          # 4. GENERATE ONE IMMUTABLE PREDICTION PER EVENT
+          # 5. GENERATE AND LOCK PRE-NEWS PREDICTION
 
           for event in due_events:
               event_timestamp = event["event_timestamp"]
@@ -162,25 +163,26 @@ jobs:
 
               result["prediction_locked"] = True
               result["prediction_time"] = now.isoformat()
+              result["eventTimestamp"] = event_timestamp
 
-              # Save the prediction separately for the dashboard.
+              # Save current analysis.
               write_json(analysis_path, result)
 
-              # Append without deleting historical records.
+              # Save permanent prediction history.
               history.append({
-                  "timestamp": result["timestamp"],
+                  "timestamp": result.get("timestamp"),
                   "eventTimestamp": event_timestamp,
                   "date": now.strftime("%Y-%m-%d"),
                   "time": now.strftime("%H:%M"),
                   "timezone": "UTC",
                   "event": event["event"],
-                  "signal": result["direction"],
-                  "direction": result["direction"],
+                  "signal": result.get("direction", "WAIT"),
+                  "direction": result.get("direction", "WAIT"),
                   "mode": "PRE_NEWS",
-                  "status": result["status"],
-                  "reason": result["reason"],
-                  "score": result["score"],
-                  "source": result["source"]
+                  "status": result.get("status"),
+                  "reason": result.get("reason"),
+                  "score": result.get("score"),
+                  "source": result.get("source")
               })
 
               write_json(history_path, history)
@@ -188,9 +190,11 @@ jobs:
               print("PRE-NEWS PREDICTION:")
               print(json.dumps(result, indent=2))
 
-          print("Available market factors:",
-                indicators.get("available_factors", 0))
-
+          print("Gold price available:", bool(gold))
+          print(
+              "Available market factors:",
+              indicators.get("available_factors", 0)
+          )
           print("PRE-NEWS events processed:", len(due_events))
           print("RY News cycle completed.")
 
@@ -214,7 +218,10 @@ jobs:
           git add data/news-calendar.json
           git add data/market-state.json
           git add data/signal-history.json
-          git add data/analysis-state.json
+
+          if [ -f data/analysis-state.json ]; then
+            git add data/analysis-state.json
+          fi
 
           if git diff --cached --quiet; then
             echo "No changes to commit."
