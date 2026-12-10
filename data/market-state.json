@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-10T09:00:59.228047+00:00",
+  "updated_at": "2026-12-10T09:01:35.417694+00:00",
   "source": "XAUS",
   "symbol": "XAUUSD",
   "status": "fresh",
@@ -7,7 +7,7 @@
     "symbol": "XAUUSD",
     "price": 3770.65,
     "timestamp": "2026-12-10T09:00:32.145000+00:00",
-    "age_seconds": 27.46,
+    "age_seconds": 63.63,
     "source": "XAUS",
     "status": "fresh",
     "currency": "USD",
@@ -18,7 +18,7 @@
     "source": "XAUS",
     "status": "fresh",
     "interval_seconds": 300,
-    "count": 287,
+    "count": 288,
     "points": [
       {
         "timestamp": "2026-12-09T09:05:15+00:00",
@@ -1454,11 +1454,16 @@
         "timestamp": "2026-12-10T08:55:13+00:00",
         "unix_time": 1796892913,
         "price": 3768.0
+      },
+      {
+        "timestamp": "2026-12-10T09:00:17+00:00",
+        "unix_time": 1796893217,
+        "price": 3771.04
       }
     ]
   },
   "indicators": {
-    "updated_at": "2026-12-10T09:01:15.053506+00:00",
+    "updated_at": "2026-12-10T09:01:51.239012+00:00",
     "source": {
       "gold": "XAUS",
       "usd_intraday": "YAHOO_FINANCE EURUSD=X",
@@ -1478,7 +1483,7 @@
         "source": "XAUS",
         "status": "fresh",
         "interval_seconds": 300,
-        "count": 287,
+        "count": 288,
         "points": [
           {
             "timestamp": "2026-12-09T09:05:15+00:00",
@@ -2914,16 +2919,21 @@
             "timestamp": "2026-12-10T08:55:13+00:00",
             "unix_time": 1796892913,
             "price": 3768.0
+          },
+          {
+            "timestamp": "2026-12-10T09:00:17+00:00",
+            "unix_time": 1796893217,
+            "price": 3771.04
           }
         ]
       },
       "eurusd": {
         "symbol": "EURUSD=X",
-        "price": 1.0855406522750854,
-        "timestamp": "2026-12-10T09:00:10+00:00",
-        "age_seconds": 49.9,
+        "price": 1.0854227542877197,
+        "timestamp": "2026-12-10T09:01:10+00:00",
+        "age_seconds": 26.01,
         "trend": "UP",
-        "observations": 109,
+        "observations": 110,
         "source": "YAHOO_FINANCE",
         "timeframe": "5m",
         "status": "fresh"
