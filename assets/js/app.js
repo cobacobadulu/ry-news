@@ -1,7 +1,7 @@
 
 /* =========================================
    RY NEWS - GOLD INTELLIGENCE
-   Main Application + Live Data Integration
+   Main Application + PRE-NEWS Integration
 ========================================= */
 
 "use strict";
@@ -17,7 +17,8 @@ const RY_CONFIG = {
     dataRefreshInterval: 30 * 60 * 1000,
 
     calendarURL: "data/news-calendar.json",
-    marketURL: "data/market-state.json"
+    marketURL: "data/market-state.json",
+    analysisURL: "data/analysis-state.json"
 };
 
 /* =========================================
@@ -290,7 +291,6 @@ function processMarketData(market) {
             priceChange = ((latest - first) / first) * 100;
         }
 
-        // Approximate one-hour movement using 12 five-minute points.
         const referenceIndex = Math.max(0, points.length - 13);
         const referencePrice = Number(points[referenceIndex].price);
 
@@ -323,10 +323,67 @@ function processMarketData(market) {
 }
 
 /* =========================================
-   SIGNAL STATUS
+   PRE-NEWS ANALYSIS
 ========================================= */
 
-function updateSignalStatus(calendar) {
+function displayAnalysis(analysis) {
+    if (!analysis || analysis.prediction_locked !== true) {
+        return false;
+    }
+
+    const direction = String(
+        analysis.direction || ""
+    ).toUpperCase();
+
+    if (!["BUY", "SELL", "WAIT"].includes(direction)) {
+        console.warn("[RY NEWS] Invalid analysis direction.");
+        return false;
+    }
+
+    const predictionTime =
+        analysis.prediction_time ||
+        analysis.timestamp ||
+        new Date().toISOString();
+
+    const eventTime = analysis.eventTimestamp
+        ? formatWIB(analysis.eventTimestamp)
+        : "Time unavailable";
+
+    RYDashboard.updateSignal({
+        direction,
+        timestamp: predictionTime,
+        event: analysis.event || "Economic news",
+        mode: "PRE_NEWS",
+        status: direction === "WAIT"
+            ? "PRE-NEWS LOCKED - WAIT"
+            : "PRE-NEWS PREDICTION LOCKED",
+        reason: analysis.reason ||
+            "PRE-NEWS analysis has been locked.",
+        source: analysis.source || "RY_NEWS",
+        score: analysis.score,
+        bias: analysis.bias,
+        predictionLocked: true,
+        predictionTime,
+        eventTimestamp: analysis.eventTimestamp,
+        eventTime
+    });
+
+    console.log("[RY NEWS] Locked PRE-NEWS analysis loaded:", {
+        event: analysis.event,
+        direction,
+        score: analysis.score,
+        predictionTime,
+        eventTime
+    });
+
+    return true;
+}
+
+/* =========================================
+   DEFAULT SIGNAL
+========================================= */
+
+function displayWaitingSignal(calendar) {
     const now = Date.now();
 
     const upcoming = Array.isArray(calendar?.events)
@@ -351,10 +408,9 @@ function updateSignalStatus(calendar) {
         mode: "WAITING",
         status: "WAITING FOR VALID ANALYSIS",
         reason:
-            "Live calendar and gold price data are connected. " +
-            "A BUY or SELL signal is withheld until the required " +
-            "pre-news market factors or post-news forecast and " +
-            "price reaction are verified.",
+            "No locked PRE-NEWS prediction is available yet. " +
+            "The system will wait for the scheduled H-5 analysis. " +
+            "No BUY or SELL signal will be fabricated.",
         source: "RY_NEWS"
     });
 }
@@ -364,9 +420,12 @@ function updateSignalStatus(calendar) {
 ========================================= */
 
 async function refreshData() {
-    console.log("[RY NEWS] Refreshing market and calendar data...");
+    console.log("[RY NEWS] Refreshing market, calendar and analysis...");
 
     let calendar = null;
+    let analysis = null;
+
+    /* ECONOMIC CALENDAR */
 
     try {
         calendar = await fetchJSON(RY_CONFIG.calendarURL);
@@ -389,6 +448,8 @@ async function refreshData() {
         }
     }
 
+    /* GOLD MARKET DATA */
+
     try {
         const market = await fetchJSON(RY_CONFIG.marketURL);
         processMarketData(market);
@@ -396,8 +457,23 @@ async function refreshData() {
         console.error("[RY NEWS] Market error:", error.message);
     }
 
-    if (calendar) {
-        updateSignalStatus(calendar);
+    /* LOCKED PRE-NEWS ANALYSIS */
+
+    try {
+        analysis = await fetchJSON(RY_CONFIG.analysisURL);
+    } catch (error) {
+        console.log(
+            "[RY NEWS] No analysis file available:",
+            error.message
+        );
+    }
+
+    /* NEVER OVERWRITE A VALID LOCKED PREDICTION */
+
+    const hasLockedAnalysis = displayAnalysis(analysis);
+
+    if (!hasLockedAnalysis) {
+        displayWaitingSignal(calendar);
     }
 
     console.log("[RY NEWS] Data refresh completed.");
@@ -426,7 +502,7 @@ function checkModuleStatus() {
 function initializeDashboard() {
     console.log("=================================");
     console.log("RY NEWS - GOLD INTELLIGENCE");
-    console.log("Live Data Integration");
+    console.log("PRE-NEWS Analysis Integration");
     console.log("Timezone: WIB (Asia/Jakarta)");
     console.log("=================================");
 
