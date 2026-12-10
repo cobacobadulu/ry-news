@@ -14,7 +14,6 @@ const RYNewsEngine = (() => {
     const CONFIG = {
         supportedEvents: ["NFP", "CPI", "PPI", "PCE", "FOMC"],
 
-        // Minimum difference between actual and forecast.
         thresholds: {
             NFP: 25,
             CPI: 0.1,
@@ -22,8 +21,13 @@ const RYNewsEngine = (() => {
             PCE: 0.1
         },
 
-        timezone: "Asia/Jakarta"
+        timezone: "Asia/Jakarta",
+
+        // Mencegah pencatatan hasil yang sama berulang.
+        duplicateWindowMinutes: 5
     };
+
+    const publishedKeys = new Set();
 
 
     /* =====================================
@@ -50,10 +54,174 @@ const RYNewsEngine = (() => {
 
 
     /* =====================================
-       VALIDATION
+       HELPERS
     ===================================== */
 
-    function validateData(data) {
+    function validNumber(value) {
+        if (
+            value === null ||
+            value === undefined ||
+            value === ""
+        ) {
+            return null;
+        }
+
+        const number = Number(value);
+
+        return Number.isFinite(number) ? number : null;
+    }
+
+
+    function createResult(data) {
+        return {
+            direction: data.direction || "WAIT",
+            event: normalizeEvent(data.event),
+            mode: data.mode || "POST_NEWS",
+            status: data.status || "WAITING",
+            bias: data.bias || "NEUTRAL",
+            reason: data.reason || "",
+            timestamp: new Date().toISOString(),
+            source: data.source || "RY_NEWS_ENGINE"
+        };
+    }
+
+
+    /* =====================================
+       PRE-NEWS ANALYSIS
+    ===================================== */
+
+    function analyzePreNews(data) {
+        if (!data || typeof data !== "object") {
+            return createResult({
+                status: "DATA_UNAVAILABLE",
+                reason: "Pre-news analysis data is unavailable."
+            });
+        }
+
+        const event = normalizeEvent(data.event);
+
+        if (!CONFIG.supportedEvents.includes(event)) {
+            return createResult({
+                event,
+                mode: "PRE_NEWS",
+                status: "INVALID_EVENT",
+                reason: "Unsupported economic event."
+            });
+        }
+
+        const factors = data.factors || {};
+
+        const weights = {
+            gold_trend: 2,
+            usd_trend: -1,
+            yields_trend: -1,
+            technical_bias: 1
+        };
+
+        let score = 0;
+        let factorsUsed = 0;
+        const details = [];
+
+        const goldTrend = String(
+            factors.gold_trend || ""
+        ).toUpperCase();
+
+        if (["UP", "DOWN"].includes(goldTrend)) {
+            const value = goldTrend === "UP" ? 1 : -1;
+
+            score += value * weights.gold_trend;
+            factorsUsed++;
+
+            details.push({
+                factor: "gold_trend",
+                value: goldTrend
+            });
+        }
+
+        const usdTrend = String(
+            factors.usd_trend || ""
+        ).toUpperCase();
+
+        if (["UP", "DOWN"].includes(usdTrend)) {
+            const value = usdTrend === "UP" ? 1 : -1;
+
+            score += value * weights.usd_trend;
+            factorsUsed++;
+
+            details.push({
+                factor: "usd_trend",
+                value: usdTrend
+            });
+        }
+
+        const yieldsTrend = String(
+            factors.yields_trend || ""
+        ).toUpperCase();
+
+        if (["UP", "DOWN"].includes(yieldsTrend)) {
+            const value = yieldsTrend === "UP" ? 1 : -1;
+
+            score += value * weights.yields_trend;
+            factorsUsed++;
+
+            details.push({
+                factor: "yields_trend",
+                value: yieldsTrend
+            });
+        }
+
+        const technicalBias = String(
+            factors.technical_bias || ""
+        ).toUpperCase();
+
+        if (["BUY", "SELL"].includes(technicalBias)) {
+            score += technicalBias === "BUY" ? 1 : -1;
+            factorsUsed++;
+
+            details.push({
+                factor: "technical_bias",
+                value: technicalBias
+            });
+        }
+
+        if (factorsUsed < 3) {
+            return createResult({
+                event,
+                mode: "PRE_NEWS",
+                status: "INSUFFICIENT_DATA",
+                reason: "At least three valid market factors are required."
+            });
+        }
+
+        let direction = "WAIT";
+
+        if (score >= 3) {
+            direction = "BUY";
+        } else if (score <= -3) {
+            direction = "SELL";
+        }
+
+        return createResult({
+            event,
+            mode: "PRE_NEWS",
+            direction,
+            status: direction === "WAIT"
+                ? "NEUTRAL_BIAS"
+                : "PRELIMINARY",
+            bias: direction,
+            reason: `Pre-news score: ${score}. ${factorsUsed} market factors evaluated.`,
+            score,
+            factorsUsed,
+            factorDetails: details
+        });
+    }
+
+
+    /* =====================================
+       POST-NEWS VALIDATION
+    ===================================== */
+
+    function validatePostNews(data) {
         if (!data || typeof data !== "object") {
             return "Invalid news data.";
         }
@@ -65,26 +233,20 @@ const RYNewsEngine = (() => {
         }
 
         if (event === "FOMC") {
-            if (!["HAWKISH", "DOVISH"].includes(
-                String(data.tone || "").toUpperCase()
-            )) {
+            const tone = String(data.tone || "")
+                .toUpperCase();
+
+            if (!["HAWKISH", "DOVISH"].includes(tone)) {
                 return "FOMC tone is not confirmed.";
             }
 
             return null;
         }
 
-        const actual = Number(data.actual);
-        const forecast = Number(data.forecast);
+        const actual = validNumber(data.actual);
+        const forecast = validNumber(data.forecast);
 
-        if (
-            data.actual === null ||
-            data.actual === undefined ||
-            data.forecast === null ||
-            data.forecast === undefined ||
-            !Number.isFinite(actual) ||
-            !Number.isFinite(forecast)
-        ) {
+        if (actual === null || forecast === null) {
             return "Actual and forecast data are required.";
         }
 
@@ -99,8 +261,8 @@ const RYNewsEngine = (() => {
     function analyzeEconomicData(data) {
         const event = normalizeEvent(data.event);
 
-        const actual = Number(data.actual);
-        const forecast = Number(data.forecast);
+        const actual = validNumber(data.actual);
+        const forecast = validNumber(data.forecast);
 
         const difference = actual - forecast;
         const threshold = CONFIG.thresholds[event];
@@ -114,19 +276,14 @@ const RYNewsEngine = (() => {
             };
         }
 
-        let expectedGold;
-
-        if (event === "NFP") {
-            // Stronger employment data generally pressures gold.
-            expectedGold = difference > 0 ? "DOWN" : "UP";
-        } else {
-            // Higher inflation generally pressures gold
-            // through expectations of tighter monetary policy.
-            expectedGold = difference > 0 ? "DOWN" : "UP";
-        }
+        const expectedGold = difference > 0
+            ? "DOWN"
+            : "UP";
 
         return {
-            bias: difference > 0 ? "ABOVE_FORECAST" : "BELOW_FORECAST",
+            bias: difference > 0
+                ? "ABOVE_FORECAST"
+                : "BELOW_FORECAST",
             expectedGold,
             difference,
             reason: `${event} actual result was ${
@@ -141,7 +298,8 @@ const RYNewsEngine = (() => {
     ===================================== */
 
     function analyzeFOMC(data) {
-        const tone = String(data.tone).toUpperCase();
+        const tone = String(data.tone || "")
+            .toUpperCase();
 
         if (tone === "HAWKISH") {
             return {
@@ -171,7 +329,9 @@ const RYNewsEngine = (() => {
             };
         }
 
-        const direction = String(reaction.gold || "").toUpperCase();
+        const direction = String(
+            reaction.gold || ""
+        ).toUpperCase();
 
         if (!["UP", "DOWN"].includes(direction)) {
             return {
@@ -196,20 +356,19 @@ const RYNewsEngine = (() => {
 
 
     /* =====================================
-       MAIN ANALYSIS
+       POST-NEWS ANALYSIS
     ===================================== */
 
-    function analyze(data) {
-        const validationError = validateData(data);
+    function analyzePostNews(data) {
+        const validationError = validatePostNews(data);
 
         if (validationError) {
-            return {
-                direction: "WAIT",
-                event: normalizeEvent(data?.event),
+            return createResult({
+                event: data?.event,
+                mode: "POST_NEWS",
                 status: "DATA_UNAVAILABLE",
-                reason: validationError,
-                timestamp: new Date().toISOString()
-            };
+                reason: validationError
+            });
         }
 
         const event = normalizeEvent(data.event);
@@ -219,13 +378,12 @@ const RYNewsEngine = (() => {
             : analyzeEconomicData(data);
 
         if (newsAnalysis.expectedGold === "WAIT") {
-            return {
-                direction: "WAIT",
+            return createResult({
                 event,
+                mode: "POST_NEWS",
                 status: "NO_CLEAR_SURPRISE",
-                reason: newsAnalysis.reason,
-                timestamp: new Date().toISOString()
-            };
+                reason: newsAnalysis.reason
+            });
         }
 
         const confirmation = confirmMarketReaction(
@@ -234,26 +392,102 @@ const RYNewsEngine = (() => {
         );
 
         if (!confirmation.confirmed) {
-            return {
-                direction: "WAIT",
+            return createResult({
                 event,
+                mode: "POST_NEWS",
                 status: "WAITING_CONFIRMATION",
-                reason: `${newsAnalysis.reason} ${confirmation.reason}`,
-                timestamp: new Date().toISOString()
-            };
+                bias: newsAnalysis.bias,
+                reason: `${newsAnalysis.reason} ${confirmation.reason}`
+            });
         }
 
         const direction =
-            confirmation.direction === "UP" ? "BUY" : "SELL";
+            confirmation.direction === "UP"
+                ? "BUY"
+                : "SELL";
 
-        return {
-            direction,
+        return createResult({
             event,
+            mode: "POST_NEWS",
+            direction,
             status: "CONFIRMED",
             bias: newsAnalysis.bias,
-            reason: `${newsAnalysis.reason} ${confirmation.reason}`,
-            timestamp: new Date().toISOString()
-        };
+            reason: `${newsAnalysis.reason} ${confirmation.reason}`
+        });
+    }
+
+
+    /* =====================================
+       MAIN ANALYSIS
+    ===================================== */
+
+    function analyze(data) {
+        const mode = String(
+            data?.mode || "POST_NEWS"
+        ).toUpperCase();
+
+        if (mode === "PRE_NEWS") {
+            return analyzePreNews(data);
+        }
+
+        if (mode === "POST_NEWS") {
+            return analyzePostNews(data);
+        }
+
+        return createResult({
+            event: data?.event,
+            mode,
+            status: "INVALID_MODE",
+            reason: "Analysis mode must be PRE_NEWS or POST_NEWS."
+        });
+    }
+
+
+    /* =====================================
+       HISTORY PUBLISHING
+    ===================================== */
+
+    function publishHistory(result) {
+        if (
+            typeof RYHistory === "undefined" ||
+            !RYHistory.isInitialized()
+        ) {
+            return false;
+        }
+
+        if (
+            !["BUY", "SELL", "WAIT"].includes(result.direction) ||
+            !CONFIG.supportedEvents.includes(result.event)
+        ) {
+            return false;
+        }
+
+        const key = [
+            result.mode,
+            result.event,
+            result.direction,
+            result.status,
+            result.timestamp.slice(0, 16)
+        ].join("-");
+
+        if (publishedKeys.has(key)) {
+            return false;
+        }
+
+        const added = RYHistory.add({
+            timestamp: result.timestamp,
+            event: result.event,
+            direction: result.direction,
+            status: result.status,
+            reason: result.reason,
+            source: result.source
+        });
+
+        if (added) {
+            publishedKeys.add(key);
+        }
+
+        return added;
     }
 
 
@@ -274,6 +508,10 @@ const RYNewsEngine = (() => {
             });
         }
 
+        if (result.status === "CONFIRMED") {
+            publishHistory(result);
+        }
+
         console.log("RY News Analysis:", result);
 
         return result;
@@ -281,11 +519,13 @@ const RYNewsEngine = (() => {
 
 
     /* =====================================
-       PUBLIC FUNCTIONS
+       PUBLIC API
     ===================================== */
 
     return {
         analyze,
+        analyzePreNews,
+        analyzePostNews,
         publish,
         normalizeEvent
     };
@@ -297,4 +537,6 @@ const RYNewsEngine = (() => {
    ENGINE READY
 ========================================= */
 
-console.log("RY News: Economic News Engine initialized.");
+console.log(
+    "RY News: Economic News Engine initialized."
+);
