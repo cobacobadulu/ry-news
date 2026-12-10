@@ -1,21 +1,19 @@
 
 """
-RY NEWS - Market Data Engine
+RY NEWS - MARKET DATA ENGINE
 
-Data source:
-XAUS Gold API (free, no API key)
+Sources:
+- XAUS: XAUUSD spot and intraday
+- Yahoo Finance chart: EURUSD and US 10Y yield
 
-Endpoints:
-- Spot: https://xaus.com/api/v1/spot?compact=1
-- Intraday: https://xaus.com/api/v1/intraday?symbol=xau&hours=24
-
-No fabricated prices.
-Stale or unavailable prices are rejected for signal analysis.
+All values are real fetched observations.
+Unavailable or stale data is rejected.
 """
 
 import json
 import math
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from datetime import datetime, timezone
@@ -23,27 +21,30 @@ from typing import Any, Dict, List, Optional
 
 
 SPOT_API_URL = "https://xaus.com/api/v1/spot?compact=1"
-
 INTRADAY_API_URL = (
-    "https://xaus.com/api/v1/intraday"
-    "?symbol=xau&hours=24"
+    "https://xaus.com/api/v1/intraday?symbol=xau&hours=24"
 )
 
-MAX_PRICE_AGE_SECONDS = 15 * 60
+YAHOO_CHART_URL = (
+    "https://query1.finance.yahoo.com/v8/finance/chart/"
+)
+
 REQUEST_TIMEOUT = 15
 MAX_RESPONSE_SIZE = 2 * 1024 * 1024
+MAX_PRICE_AGE_SECONDS = 15 * 60
+MAX_INDICATOR_AGE_SECONDS = 30 * 60
 
 
 def _request_json(url: str) -> Optional[Dict[str, Any]]:
-    """Fetch JSON from an API endpoint."""
-
     request = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "RY-News/1.0",
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
+            ),
             "Accept": "application/json"
-        },
-        method="GET"
+        }
     )
 
     try:
@@ -52,21 +53,14 @@ def _request_json(url: str) -> Optional[Dict[str, Any]]:
             timeout=REQUEST_TIMEOUT
         ) as response:
 
-            raw_data = response.read(
-                MAX_RESPONSE_SIZE + 1
-            )
+            raw = response.read(MAX_RESPONSE_SIZE + 1)
 
-            if len(raw_data) > MAX_RESPONSE_SIZE:
+            if len(raw) > MAX_RESPONSE_SIZE:
                 return None
 
-            payload = json.loads(
-                raw_data.decode("utf-8")
-            )
+            payload = json.loads(raw.decode("utf-8"))
 
-            if not isinstance(payload, dict):
-                return None
-
-            return payload
+            return payload if isinstance(payload, dict) else None
 
     except (
         urllib.error.URLError,
@@ -80,15 +74,13 @@ def _request_json(url: str) -> Optional[Dict[str, Any]]:
 
 
 def _to_float(value: Any) -> Optional[float]:
-    """Convert a value into a valid finite number."""
-
     try:
+        if value is None or isinstance(value, bool):
+            return None
+
         number = float(value)
 
         if not math.isfinite(number):
-            return None
-
-        if number <= 0:
             return None
 
         return number
@@ -98,33 +90,52 @@ def _to_float(value: Any) -> Optional[float]:
 
 
 def _parse_timestamp(value: Any) -> Optional[datetime]:
-    """Parse an ISO timestamp and normalize it to UTC."""
-
     if not isinstance(value, str) or not value:
         return None
 
     try:
-        timestamp = datetime.fromisoformat(
+        parsed = datetime.fromisoformat(
             value.replace("Z", "+00:00")
         )
 
-        if timestamp.tzinfo is None:
+        if parsed.tzinfo is None:
             return None
 
-        return timestamp.astimezone(timezone.utc)
+        return parsed.astimezone(timezone.utc)
 
     except ValueError:
         return None
 
 
+def _trend_from_prices(
+    prices: List[float]
+) -> Optional[str]:
+    """
+    Compare the latest price with the price
+    approximately 30 minutes earlier.
+    """
+
+    valid = [
+        value for value in prices
+        if _to_float(value) is not None
+    ]
+
+    if len(valid) < 4:
+        return None
+
+    previous = valid[-4]
+    current = valid[-1]
+
+    if current > previous:
+        return "UP"
+
+    if current < previous:
+        return "DOWN"
+
+    return "NEUTRAL"
+
+
 def fetch_gold_price() -> Optional[Dict[str, Any]]:
-    """
-    Fetch the current XAU/USD spot price.
-
-    Returns None if the price is unavailable,
-    stale, invalid, or too old.
-    """
-
     payload = _request_json(SPOT_API_URL)
 
     if not payload:
@@ -138,11 +149,9 @@ def fetch_gold_price() -> Optional[Dict[str, Any]]:
     if data_state.get("status") != "fresh":
         return None
 
-    price = _to_float(
-        payload.get("spot_usd_oz")
-    )
+    price = _to_float(payload.get("spot_usd_oz"))
 
-    if price is None:
+    if price is None or price <= 0:
         return None
 
     timestamp = _parse_timestamp(
@@ -153,23 +162,18 @@ def fetch_gold_price() -> Optional[Dict[str, Any]]:
     if timestamp is None:
         return None
 
-    now = datetime.now(timezone.utc)
-
-    age_seconds = (
-        now - timestamp
+    age = (
+        datetime.now(timezone.utc) - timestamp
     ).total_seconds()
 
-    if age_seconds < -120:
-        return None
-
-    if age_seconds > MAX_PRICE_AGE_SECONDS:
+    if age < -120 or age > MAX_PRICE_AGE_SECONDS:
         return None
 
     return {
         "symbol": "XAUUSD",
         "price": price,
         "timestamp": timestamp.isoformat(),
-        "age_seconds": round(age_seconds, 2),
+        "age_seconds": round(age, 2),
         "source": "XAUS",
         "status": "fresh",
         "currency": "USD",
@@ -180,17 +184,8 @@ def fetch_gold_price() -> Optional[Dict[str, Any]]:
 def fetch_gold_intraday(
     hours: int = 24
 ) -> Optional[Dict[str, Any]]:
-    """
-    Fetch real intraday XAU/USD observations.
 
-    XAUS records intraday prices approximately
-    every five minutes.
-    """
-
-    if not isinstance(hours, int):
-        return None
-
-    if hours < 1 or hours > 48:
+    if not isinstance(hours, int) or not 1 <= hours <= 48:
         return None
 
     url = (
@@ -203,12 +198,12 @@ def fetch_gold_intraday(
     if not payload:
         return None
 
-    data_state = payload.get("data_state", {})
+    state = payload.get("data_state", {})
 
-    if not isinstance(data_state, dict):
+    if not isinstance(state, dict):
         return None
 
-    if data_state.get("status") != "fresh":
+    if state.get("status") != "fresh":
         return None
 
     raw_points = payload.get("points")
@@ -216,7 +211,7 @@ def fetch_gold_intraday(
     if not isinstance(raw_points, list):
         return None
 
-    points: List[Dict[str, Any]] = []
+    points = []
 
     for item in raw_points:
         if not isinstance(item, dict):
@@ -229,7 +224,7 @@ def fetch_gold_intraday(
 
         price = _to_float(item.get("p"))
 
-        if price is None:
+        if price is None or price <= 0:
             continue
 
         timestamp = datetime.fromtimestamp(
@@ -243,22 +238,223 @@ def fetch_gold_intraday(
             "price": price
         })
 
-    points.sort(
-        key=lambda item: item["unix_time"]
+    points.sort(key=lambda item: item["unix_time"])
+
+    if len(points) < 4:
+        return None
+
+    latest_age = (
+        datetime.now(timezone.utc).timestamp()
+        - points[-1]["unix_time"]
     )
 
-    if len(points) < 2:
+    if latest_age < -120 or latest_age > MAX_PRICE_AGE_SECONDS:
         return None
 
     return {
         "symbol": "XAUUSD",
         "source": "XAUS",
         "status": "fresh",
-        "interval_seconds": payload.get(
-            "interval_seconds"
-        ),
+        "interval_seconds": payload.get("interval_seconds"),
         "count": len(points),
         "points": points
+    }
+
+
+def fetch_yahoo_series(
+    symbol: str,
+    interval: str = "5m",
+    range_value: str = "1d"
+) -> Optional[Dict[str, Any]]:
+    """
+    Fetch real Yahoo Finance chart observations.
+
+    Yahoo chart API is unofficial and may be
+    rate-limited or unavailable.
+    """
+
+    safe_symbol = urllib.parse.quote(symbol, safe="")
+
+    query = urllib.parse.urlencode({
+        "interval": interval,
+        "range": range_value
+    })
+
+    payload = _request_json(
+        f"{YAHOO_CHART_URL}{safe_symbol}?{query}"
+    )
+
+    if not payload:
+        return None
+
+    chart = payload.get("chart", {})
+    results = chart.get("result")
+
+    if not isinstance(results, list) or not results:
+        return None
+
+    result = results[0]
+
+    timestamps = result.get("timestamp", [])
+
+    indicators = result.get("indicators", {})
+    quotes = indicators.get("quote", [])
+
+    if not timestamps or not quotes:
+        return None
+
+    closes = quotes[0].get("close", [])
+
+    observations = []
+
+    for timestamp, close in zip(timestamps, closes):
+        price = _to_float(close)
+
+        if price is None:
+            continue
+
+        observations.append({
+            "unix_time": int(timestamp),
+            "price": price
+        })
+
+    observations.sort(key=lambda item: item["unix_time"])
+
+    if len(observations) < 4:
+        return None
+
+    latest = observations[-1]
+
+    age = (
+        datetime.now(timezone.utc).timestamp()
+        - latest["unix_time"]
+    )
+
+    if age < -120 or age > MAX_INDICATOR_AGE_SECONDS:
+        return None
+
+    prices = [
+        item["price"] for item in observations
+    ]
+
+    return {
+        "symbol": symbol,
+        "price": latest["price"],
+        "timestamp": datetime.fromtimestamp(
+            latest["unix_time"],
+            tz=timezone.utc
+        ).isoformat(),
+        "age_seconds": round(age, 2),
+        "trend": _trend_from_prices(prices),
+        "observations": len(observations),
+        "source": "YAHOO_FINANCE",
+        "status": "fresh"
+    }
+
+
+def calculate_technical_bias(
+    intraday: Optional[Dict[str, Any]]
+) -> Optional[str]:
+    if not isinstance(intraday, dict):
+        return None
+
+    points = intraday.get("points", [])
+
+    if not isinstance(points, list):
+        return None
+
+    prices = [
+        _to_float(point.get("price"))
+        for point in points
+        if isinstance(point, dict)
+    ]
+
+    prices = [
+        price for price in prices
+        if price is not None
+    ]
+
+    if len(prices) < 20:
+        return None
+
+    short_average = sum(prices[-5:]) / 5
+    long_average = sum(prices[-20:]) / 20
+
+    if short_average > long_average:
+        return "BUY"
+
+    if short_average < long_average:
+        return "SELL"
+
+    return "WAIT"
+
+
+def fetch_market_indicators() -> Dict[str, Any]:
+    """
+    Collect independent market observations
+    used by the PRE-NEWS analyzer.
+    """
+
+    gold_intraday = fetch_gold_intraday()
+
+    # EURUSD falling means USD is strengthening
+    # relative to EUR, and vice versa.
+    eurusd = fetch_yahoo_series("EURUSD=X")
+
+    # ^TNX represents the US 10-year Treasury
+    # yield index. Only its direction is used.
+    treasury = fetch_yahoo_series("^TNX")
+
+    gold_trend = None
+
+    if gold_intraday:
+        prices = [
+            point["price"]
+            for point in gold_intraday["points"]
+        ]
+
+        gold_trend = _trend_from_prices(prices)
+
+    usd_trend = None
+
+    if eurusd and eurusd.get("trend") in {"UP", "DOWN"}:
+        usd_trend = (
+            "DOWN" if eurusd["trend"] == "UP"
+            else "UP"
+        )
+
+    yields_trend = None
+
+    if treasury and treasury.get("trend") in {"UP", "DOWN"}:
+        yields_trend = treasury["trend"]
+
+    technical_bias = calculate_technical_bias(
+        gold_intraday
+    )
+
+    factors = {
+        "gold_trend": gold_trend,
+        "usd_trend": usd_trend,
+        "yields_trend": yields_trend,
+        "technical_bias": technical_bias
+    }
+
+    return {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "source": {
+            "gold": "XAUS",
+            "usd_proxy": "EURUSD=X",
+            "treasury_yield": "^TNX"
+        },
+        "factors": factors,
+        "indicators": {
+            "eurusd": eurusd,
+            "us10y": treasury
+        },
+        "available_factors": sum(
+            1 for value in factors.values()
+            if value in {"UP", "DOWN", "BUY", "SELL"}
+        )
     }
 
 
@@ -266,9 +462,6 @@ def calculate_market_reaction(
     previous_price: Any,
     current_price: Any
 ) -> Dict[str, Any]:
-    """
-    Calculate the direction of gold price movement.
-    """
 
     previous = _to_float(previous_price)
     current = _to_float(current_price)
@@ -283,25 +476,19 @@ def calculate_market_reaction(
 
     change = current - previous
 
-    change_percent = (
-        change / previous
-    ) * 100
+    percent = (change / previous) * 100
 
-    if change > 0:
-        direction = "UP"
-    elif change < 0:
-        direction = "DOWN"
-    else:
-        direction = "NEUTRAL"
+    direction = (
+        "UP" if change > 0
+        else "DOWN" if change < 0
+        else "NEUTRAL"
+    )
 
     return {
         "gold": direction,
         "change": round(change, 4),
-        "change_percent": round(
-            change_percent,
-            6
-        ),
-        "confirmed": direction in ["UP", "DOWN"]
+        "change_percent": round(percent, 6),
+        "confirmed": direction in {"UP", "DOWN"}
     }
 
 
@@ -310,18 +497,12 @@ def calculate_event_reaction(
     event_timestamp: str,
     window_minutes: int = 15
 ) -> Dict[str, Any]:
-    """
-    Compare the nearest real price before and after
-    an economic release.
-
-    Returns UNKNOWN if valid observations are missing.
-    """
 
     if not isinstance(intraday_data, dict):
         return {
             "gold": "UNKNOWN",
             "confirmed": False,
-            "reason": "Intraday data is unavailable."
+            "reason": "Intraday data unavailable."
         }
 
     points = intraday_data.get("points", [])
@@ -330,7 +511,7 @@ def calculate_event_reaction(
         return {
             "gold": "UNKNOWN",
             "confirmed": False,
-            "reason": "Invalid intraday observations."
+            "reason": "Invalid intraday data."
         }
 
     event_time = _parse_timestamp(event_timestamp)
@@ -347,25 +528,20 @@ def calculate_event_reaction(
     before = [
         point for point in points
         if point["unix_time"] <= event_unix
-        and event_unix - point["unix_time"]
-        <= window_minutes * 60
+        and event_unix - point["unix_time"] <= window_minutes * 60
     ]
 
     after = [
         point for point in points
         if point["unix_time"] >= event_unix
-        and point["unix_time"] - event_unix
-        <= window_minutes * 60
+        and point["unix_time"] - event_unix <= window_minutes * 60
     ]
 
     if not before or not after:
         return {
             "gold": "UNKNOWN",
             "confirmed": False,
-            "reason": (
-                "Insufficient price observations "
-                "around the release."
-            )
+            "reason": "Insufficient observations around release."
         }
 
     before_point = max(
@@ -382,10 +558,7 @@ def calculate_event_reaction(
         return {
             "gold": "UNKNOWN",
             "confirmed": False,
-            "reason": (
-                "Separate pre-release and "
-                "post-release prices are required."
-            )
+            "reason": "Separate pre/post prices required."
         }
 
     result = calculate_market_reaction(
@@ -393,36 +566,21 @@ def calculate_event_reaction(
         after_point["price"]
     )
 
-    result["before_timestamp"] = (
-        before_point["timestamp"]
-    )
-
-    result["after_timestamp"] = (
-        after_point["timestamp"]
-    )
-
+    result["before_timestamp"] = before_point["timestamp"]
+    result["after_timestamp"] = after_point["timestamp"]
     result["source"] = "XAUS"
 
     return result
 
 
 if __name__ == "__main__":
-
-    print("RY News - Market Data Test")
-    print("-" * 40)
+    print("RY NEWS - MARKET DATA TEST")
 
     gold = fetch_gold_price()
-
-    if gold:
-        print("Gold price:", gold["price"])
-        print("Timestamp:", gold["timestamp"])
-        print("Source:", gold["source"])
-    else:
-        print("Gold price unavailable or stale.")
-
     intraday = fetch_gold_intraday()
+    indicators = fetch_market_indicators()
 
-    if intraday:
-        print("Intraday observations:", intraday["count"])
-    else:
-        print("Intraday data unavailable.")
+    print("Gold:", gold)
+    print("Intraday:", intraday["count"] if intraday else 0)
+    print("Market factors:", indicators["factors"])
+    print("Available factors:", indicators["available_factors"])
