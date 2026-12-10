@@ -2,298 +2,272 @@
 """
 RY NEWS - Market Data Engine
 
-Fetches real XAUUSD market prices from a configured API.
+Data source:
+XAUS Gold API (free, no API key)
 
-Rules:
-- Never generates synthetic prices.
-- Invalid or unavailable data returns None.
-- API credentials use environment variables.
-- API timestamp is mandatory.
-- Stale prices are rejected.
+Endpoints:
+- Spot: https://xaus.com/api/v1/spot?compact=1
+- Intraday: https://xaus.com/api/v1/intraday?symbol=xau&hours=24
+
+No fabricated prices.
+Stale or unavailable prices are rejected for signal analysis.
 """
 
 import json
 import math
-import os
 import urllib.error
 import urllib.request
 
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
 
-API_KEY = os.getenv("GOLD_API_KEY", "").strip()
-API_URL = os.getenv("GOLD_API_URL", "").strip()
+SPOT_API_URL = "https://xaus.com/api/v1/spot?compact=1"
 
+INTRADAY_API_URL = (
+    "https://xaus.com/api/v1/intraday"
+    "?symbol=xau&hours=24"
+)
+
+MAX_PRICE_AGE_SECONDS = 15 * 60
 REQUEST_TIMEOUT = 15
-MAX_RESPONSE_BYTES = 1_000_000
-MAX_FUTURE_SECONDS = 120
+MAX_RESPONSE_SIZE = 2 * 1024 * 1024
 
 
-def _get_max_price_age() -> int:
-    try:
-        value = int(
-            os.getenv("GOLD_MAX_PRICE_AGE_MINUTES", "15")
-        )
-
-        if value <= 0:
-            raise ValueError
-
-        return value
-
-    except (TypeError, ValueError):
-        print(
-            "[RY NEWS] GOLD_MAX_PRICE_AGE_MINUTES "
-            "tidak valid."
-        )
-
-        return 15
-
-
-MAX_PRICE_AGE_MINUTES = _get_max_price_age()
-
-
-def _to_float(value: Any) -> Optional[float]:
-    """Convert a value to a valid positive finite float."""
-
-    if value is None or isinstance(value, bool):
-        return None
-
-    try:
-        number = float(value)
-
-        if not math.isfinite(number) or number <= 0:
-            return None
-
-        return number
-
-    except (TypeError, ValueError, OverflowError):
-        return None
-
-
-def _parse_timestamp(value: Any) -> Optional[datetime]:
-    """Parse timezone-aware ISO 8601 timestamp."""
-
-    if not isinstance(value, str) or not value.strip():
-        return None
-
-    try:
-        parsed = datetime.fromisoformat(
-            value.strip().replace("Z", "+00:00")
-        )
-
-        if parsed.tzinfo is None:
-            return None
-
-        return parsed.astimezone(timezone.utc)
-
-    except (ValueError, TypeError, OverflowError):
-        return None
-
-
-def _is_timestamp_valid(timestamp: datetime) -> bool:
-    """Reject stale and excessively future timestamps."""
-
-    now = datetime.now(timezone.utc)
-
-    if timestamp > now + timedelta(
-        seconds=MAX_FUTURE_SECONDS
-    ):
-        print(
-            "[RY NEWS] Timestamp API berada di masa depan."
-        )
-        return False
-
-    age = now - timestamp
-
-    if age > timedelta(
-        minutes=MAX_PRICE_AGE_MINUTES
-    ):
-        print(
-            "[RY NEWS] Data harga sudah kedaluwarsa."
-        )
-        return False
-
-    return True
-
-
-def fetch_gold_price() -> Optional[Dict[str, Any]]:
-    """
-    Fetch latest XAUUSD price.
-
-    Expected normalized API response:
-
-    {
-        "symbol": "XAUUSD",
-        "price": 2650.50,
-        "timestamp": "2026-12-10T10:00:00Z"
-    }
-
-    The actual provider response must match this schema,
-    or be adapted according to its official documentation.
-    """
-
-    if not API_URL:
-        print(
-            "[RY NEWS] GOLD_API_URL belum dikonfigurasi."
-        )
-        return None
-
-    headers = {
-        "Accept": "application/json",
-        "User-Agent": "RY-News/1.0",
-    }
-
-    if API_KEY:
-        headers["Authorization"] = f"Bearer {API_KEY}"
+def _request_json(url: str) -> Optional[Dict[str, Any]]:
+    """Fetch JSON from an API endpoint."""
 
     request = urllib.request.Request(
-        API_URL,
-        headers=headers,
-        method="GET",
+        url,
+        headers={
+            "User-Agent": "RY-News/1.0",
+            "Accept": "application/json"
+        },
+        method="GET"
     )
 
     try:
         with urllib.request.urlopen(
             request,
-            timeout=REQUEST_TIMEOUT,
+            timeout=REQUEST_TIMEOUT
         ) as response:
 
-            if response.status != 200:
-                print(
-                    f"[RY NEWS] API status tidak valid: "
-                    f"{response.status}"
-                )
-                return None
-
-            content_length = response.headers.get(
-                "Content-Length"
-            )
-
-            if content_length:
-                try:
-                    if int(content_length) > MAX_RESPONSE_BYTES:
-                        print(
-                            "[RY NEWS] Respons API terlalu besar."
-                        )
-                        return None
-                except ValueError:
-                    pass
-
             raw_data = response.read(
-                MAX_RESPONSE_BYTES + 1
+                MAX_RESPONSE_SIZE + 1
             )
 
-            if len(raw_data) > MAX_RESPONSE_BYTES:
-                print(
-                    "[RY NEWS] Respons API melewati batas ukuran."
-                )
+            if len(raw_data) > MAX_RESPONSE_SIZE:
                 return None
 
             payload = json.loads(
                 raw_data.decode("utf-8")
             )
 
-        if not isinstance(payload, dict):
-            print(
-                "[RY NEWS] Format respons API bukan objek JSON."
-            )
-            return None
+            if not isinstance(payload, dict):
+                return None
 
-        symbol = str(
-            payload.get("symbol", "")
-        ).strip().upper()
-
-        if symbol != "XAUUSD":
-            print(
-                "[RY NEWS] Simbol API bukan XAUUSD."
-            )
-            return None
-
-        price = _to_float(
-            payload.get("price")
-        )
-
-        if price is None:
-            print(
-                "[RY NEWS] Harga dari API tidak valid."
-            )
-            return None
-
-        timestamp = _parse_timestamp(
-            payload.get("timestamp")
-        )
-
-        if timestamp is None:
-            print(
-                "[RY NEWS] Timestamp API tidak valid "
-                "atau tidak tersedia."
-            )
-            return None
-
-        if not _is_timestamp_valid(timestamp):
-            return None
-
-        age_seconds = max(
-            0,
-            int(
-                (
-                    datetime.now(timezone.utc) -
-                    timestamp
-                ).total_seconds()
-            )
-        )
-
-        return {
-            "symbol": "XAUUSD",
-            "price": price,
-            "timestamp": timestamp.isoformat(),
-            "age_seconds": age_seconds,
-            "source": str(
-                payload.get("source") or "configured_api"
-            ),
-        }
-
-    except urllib.error.HTTPError as error:
-        print(
-            f"[RY NEWS] HTTP error: "
-            f"{error.code} - {error.reason}"
-        )
-        return None
-
-    except urllib.error.URLError as error:
-        print(
-            f"[RY NEWS] Koneksi API gagal: {error.reason}"
-        )
-        return None
+            return payload
 
     except (
+        urllib.error.URLError,
+        urllib.error.HTTPError,
         TimeoutError,
-        json.JSONDecodeError,
-        UnicodeDecodeError,
-        ValueError,
-        TypeError,
         OSError,
-    ) as error:
-        print(
-            f"[RY NEWS] Gagal mengambil harga: {error}"
-        )
+        ValueError,
+        json.JSONDecodeError
+    ):
         return None
+
+
+def _to_float(value: Any) -> Optional[float]:
+    """Convert a value into a valid finite number."""
+
+    try:
+        number = float(value)
+
+        if not math.isfinite(number):
+            return None
+
+        if number <= 0:
+            return None
+
+        return number
+
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_timestamp(value: Any) -> Optional[datetime]:
+    """Parse an ISO timestamp and normalize it to UTC."""
+
+    if not isinstance(value, str) or not value:
+        return None
+
+    try:
+        timestamp = datetime.fromisoformat(
+            value.replace("Z", "+00:00")
+        )
+
+        if timestamp.tzinfo is None:
+            return None
+
+        return timestamp.astimezone(timezone.utc)
+
+    except ValueError:
+        return None
+
+
+def fetch_gold_price() -> Optional[Dict[str, Any]]:
+    """
+    Fetch the current XAU/USD spot price.
+
+    Returns None if the price is unavailable,
+    stale, invalid, or too old.
+    """
+
+    payload = _request_json(SPOT_API_URL)
+
+    if not payload:
+        return None
+
+    data_state = payload.get("data_state", {})
+
+    if not isinstance(data_state, dict):
+        return None
+
+    if data_state.get("status") != "fresh":
+        return None
+
+    price = _to_float(
+        payload.get("spot_usd_oz")
+    )
+
+    if price is None:
+        return None
+
+    timestamp = _parse_timestamp(
+        payload.get("price_as_of")
+        or data_state.get("as_of")
+    )
+
+    if timestamp is None:
+        return None
+
+    now = datetime.now(timezone.utc)
+
+    age_seconds = (
+        now - timestamp
+    ).total_seconds()
+
+    if age_seconds < -120:
+        return None
+
+    if age_seconds > MAX_PRICE_AGE_SECONDS:
+        return None
+
+    return {
+        "symbol": "XAUUSD",
+        "price": price,
+        "timestamp": timestamp.isoformat(),
+        "age_seconds": round(age_seconds, 2),
+        "source": "XAUS",
+        "status": "fresh",
+        "currency": "USD",
+        "unit": "troy_oz"
+    }
+
+
+def fetch_gold_intraday(
+    hours: int = 24
+) -> Optional[Dict[str, Any]]:
+    """
+    Fetch real intraday XAU/USD observations.
+
+    XAUS records intraday prices approximately
+    every five minutes.
+    """
+
+    if not isinstance(hours, int):
+        return None
+
+    if hours < 1 or hours > 48:
+        return None
+
+    url = (
+        "https://xaus.com/api/v1/intraday"
+        f"?symbol=xau&hours={hours}"
+    )
+
+    payload = _request_json(url)
+
+    if not payload:
+        return None
+
+    data_state = payload.get("data_state", {})
+
+    if not isinstance(data_state, dict):
+        return None
+
+    if data_state.get("status") != "fresh":
+        return None
+
+    raw_points = payload.get("points")
+
+    if not isinstance(raw_points, list):
+        return None
+
+    points: List[Dict[str, Any]] = []
+
+    for item in raw_points:
+        if not isinstance(item, dict):
+            continue
+
+        try:
+            unix_time = int(item.get("t"))
+        except (TypeError, ValueError):
+            continue
+
+        price = _to_float(item.get("p"))
+
+        if price is None:
+            continue
+
+        timestamp = datetime.fromtimestamp(
+            unix_time,
+            tz=timezone.utc
+        )
+
+        points.append({
+            "timestamp": timestamp.isoformat(),
+            "unix_time": unix_time,
+            "price": price
+        })
+
+    points.sort(
+        key=lambda item: item["unix_time"]
+    )
+
+    if len(points) < 2:
+        return None
+
+    return {
+        "symbol": "XAUUSD",
+        "source": "XAUS",
+        "status": "fresh",
+        "interval_seconds": payload.get(
+            "interval_seconds"
+        ),
+        "count": len(points),
+        "points": points
+    }
 
 
 def calculate_market_reaction(
     previous_price: Any,
-    current_price: Any,
-    minimum_change: float = 0.01,
+    current_price: Any
 ) -> Dict[str, Any]:
     """
-    Compare two valid XAUUSD prices.
-
-    Returns:
-        UP
-        DOWN
-        NEUTRAL
-        UNKNOWN
+    Calculate the direction of gold price movement.
     """
 
     previous = _to_float(previous_price)
@@ -301,26 +275,11 @@ def calculate_market_reaction(
 
     if previous is None or current is None:
         return {
-            "reaction": "UNKNOWN",
+            "gold": "UNKNOWN",
             "change": None,
             "change_percent": None,
-            "confirmed": False,
+            "confirmed": False
         }
-
-    try:
-        minimum_change = float(minimum_change)
-
-        if (
-            not math.isfinite(minimum_change)
-            or minimum_change < 0
-        ):
-            raise ValueError
-
-    except (TypeError, ValueError, OverflowError):
-        raise ValueError(
-            "minimum_change harus berupa angka valid "
-            "dan tidak boleh negatif."
-        )
 
     change = current - previous
 
@@ -328,37 +287,142 @@ def calculate_market_reaction(
         change / previous
     ) * 100
 
-    if change > minimum_change:
-        reaction = "UP"
-
-    elif change < -minimum_change:
-        reaction = "DOWN"
-
+    if change > 0:
+        direction = "UP"
+    elif change < 0:
+        direction = "DOWN"
     else:
-        reaction = "NEUTRAL"
+        direction = "NEUTRAL"
 
     return {
-        "reaction": reaction,
-        "change": round(change, 2),
-        "change_percent": round(change_percent, 4),
-        "confirmed": reaction in {"UP", "DOWN"},
+        "gold": direction,
+        "change": round(change, 4),
+        "change_percent": round(
+            change_percent,
+            6
+        ),
+        "confirmed": direction in ["UP", "DOWN"]
     }
+
+
+def calculate_event_reaction(
+    intraday_data: Dict[str, Any],
+    event_timestamp: str,
+    window_minutes: int = 15
+) -> Dict[str, Any]:
+    """
+    Compare the nearest real price before and after
+    an economic release.
+
+    Returns UNKNOWN if valid observations are missing.
+    """
+
+    if not isinstance(intraday_data, dict):
+        return {
+            "gold": "UNKNOWN",
+            "confirmed": False,
+            "reason": "Intraday data is unavailable."
+        }
+
+    points = intraday_data.get("points", [])
+
+    if not isinstance(points, list):
+        return {
+            "gold": "UNKNOWN",
+            "confirmed": False,
+            "reason": "Invalid intraday observations."
+        }
+
+    event_time = _parse_timestamp(event_timestamp)
+
+    if event_time is None:
+        return {
+            "gold": "UNKNOWN",
+            "confirmed": False,
+            "reason": "Invalid event timestamp."
+        }
+
+    event_unix = event_time.timestamp()
+
+    before = [
+        point for point in points
+        if point["unix_time"] <= event_unix
+        and event_unix - point["unix_time"]
+        <= window_minutes * 60
+    ]
+
+    after = [
+        point for point in points
+        if point["unix_time"] >= event_unix
+        and point["unix_time"] - event_unix
+        <= window_minutes * 60
+    ]
+
+    if not before or not after:
+        return {
+            "gold": "UNKNOWN",
+            "confirmed": False,
+            "reason": (
+                "Insufficient price observations "
+                "around the release."
+            )
+        }
+
+    before_point = max(
+        before,
+        key=lambda point: point["unix_time"]
+    )
+
+    after_point = min(
+        after,
+        key=lambda point: point["unix_time"]
+    )
+
+    if before_point["unix_time"] == after_point["unix_time"]:
+        return {
+            "gold": "UNKNOWN",
+            "confirmed": False,
+            "reason": (
+                "Separate pre-release and "
+                "post-release prices are required."
+            )
+        }
+
+    result = calculate_market_reaction(
+        before_point["price"],
+        after_point["price"]
+    )
+
+    result["before_timestamp"] = (
+        before_point["timestamp"]
+    )
+
+    result["after_timestamp"] = (
+        after_point["timestamp"]
+    )
+
+    result["source"] = "XAUS"
+
+    return result
 
 
 if __name__ == "__main__":
 
-    price_data = fetch_gold_price()
+    print("RY News - Market Data Test")
+    print("-" * 40)
 
-    if price_data:
-        print("Latest XAUUSD price:")
-        print(
-            json.dumps(
-                price_data,
-                indent=4
-            )
-        )
+    gold = fetch_gold_price()
 
+    if gold:
+        print("Gold price:", gold["price"])
+        print("Timestamp:", gold["timestamp"])
+        print("Source:", gold["source"])
     else:
-        print(
-            "Harga XAUUSD belum tersedia atau tidak valid."
-        )
+        print("Gold price unavailable or stale.")
+
+    intraday = fetch_gold_intraday()
+
+    if intraday:
+        print("Intraday observations:", intraday["count"])
+    else:
+        print("Intraday data unavailable.")
