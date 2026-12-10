@@ -4,11 +4,11 @@ RY NEWS - MARKET DATA ENGINE
 
 Sources:
 - XAUS: XAUUSD spot and intraday
-- Yahoo Finance: EURUSD and US 10Y intraday
-- FRED: US Dollar Index and US 10Y daily fallback
+- Yahoo Finance: EURUSD and US 10Y
+- FRED: fallback USD Index and US 10Y daily data
 
-No fabricated prices or indicators.
-Unavailable or stale observations are rejected.
+Only real observations are used.
+Unavailable or stale data is rejected.
 """
 
 import csv
@@ -19,72 +19,57 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 
 SPOT_API_URL = "https://xaus.com/api/v1/spot?compact=1"
-INTRADAY_API_URL = "https://xaus.com/api/v1/intraday?symbol=xau&hours=24"
-
-YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
-
-FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+INTRADAY_API_URL = (
+    "https://xaus.com/api/v1/intraday?symbol=xau&hours=24"
+)
+YAHOO_CHART_URL = (
+    "https://query1.finance.yahoo.com/v8/finance/chart/"
+)
 
 REQUEST_TIMEOUT = 15
 MAX_RESPONSE_SIZE = 2 * 1024 * 1024
-
 MAX_PRICE_AGE_SECONDS = 15 * 60
 MAX_INDICATOR_AGE_SECONDS = 30 * 60
 MAX_FRED_AGE_DAYS = 7
 
 
-# =========================================
-# HTTP HELPERS
-# =========================================
-
-def _request_bytes(url: str) -> Optional[bytes]:
+def _request_json(url: str) -> Optional[Dict[str, Any]]:
     request = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "Mozilla/5.0 RY-News/1.0",
-            "Accept": "*/*"
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
+            ),
+            "Accept": "application/json"
         }
     )
 
     try:
         with urllib.request.urlopen(
-            request,
-            timeout=REQUEST_TIMEOUT
+            request, timeout=REQUEST_TIMEOUT
         ) as response:
-
             raw = response.read(MAX_RESPONSE_SIZE + 1)
 
-            if len(raw) > MAX_RESPONSE_SIZE:
-                return None
+        if len(raw) > MAX_RESPONSE_SIZE:
+            return None
 
-            return raw
+        payload = json.loads(raw.decode("utf-8"))
+        return payload if isinstance(payload, dict) else None
 
     except (
         urllib.error.URLError,
         urllib.error.HTTPError,
         TimeoutError,
         OSError,
-        ValueError
+        ValueError,
+        json.JSONDecodeError
     ):
-        return None
-
-
-def _request_json(url: str) -> Optional[Dict[str, Any]]:
-    raw = _request_bytes(url)
-
-    if not raw:
-        return None
-
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-        return payload if isinstance(payload, dict) else None
-
-    except (ValueError, json.JSONDecodeError):
         return None
 
 
@@ -125,7 +110,6 @@ def _parse_timestamp(value: Any) -> Optional[datetime]:
 def _trend_from_prices(
     prices: List[float]
 ) -> Optional[str]:
-
     valid = [
         value for value in prices
         if _to_float(value) is not None
@@ -146,19 +130,13 @@ def _trend_from_prices(
     return "NEUTRAL"
 
 
-# =========================================
-# XAUUSD SPOT
-# =========================================
-
 def fetch_gold_price() -> Optional[Dict[str, Any]]:
-
     payload = _request_json(SPOT_API_URL)
 
     if not payload:
         return None
 
     data_state = payload.get("data_state", {})
-
     if not isinstance(data_state, dict):
         return None
 
@@ -197,10 +175,6 @@ def fetch_gold_price() -> Optional[Dict[str, Any]]:
     }
 
 
-# =========================================
-# XAUUSD INTRADAY
-# =========================================
-
 def fetch_gold_intraday(
     hours: int = 24
 ) -> Optional[Dict[str, Any]]:
@@ -234,7 +208,6 @@ def fetch_gold_intraday(
     points = []
 
     for item in raw_points:
-
         if not isinstance(item, dict):
             continue
 
@@ -253,8 +226,7 @@ def fetch_gold_intraday(
             continue
 
         timestamp = datetime.fromtimestamp(
-            unix_time,
-            tz=timezone.utc
+            unix_time, tz=timezone.utc
         )
 
         points.append({
@@ -273,7 +245,10 @@ def fetch_gold_intraday(
         - points[-1]["unix_time"]
     )
 
-    if latest_age < -120 or latest_age > MAX_PRICE_AGE_SECONDS:
+    if (
+        latest_age < -120
+        or latest_age > MAX_PRICE_AGE_SECONDS
+    ):
         return None
 
     return {
@@ -285,10 +260,6 @@ def fetch_gold_intraday(
         "points": points
     }
 
-
-# =========================================
-# YAHOO FINANCE
-# =========================================
 
 def fetch_yahoo_series(
     symbol: str,
@@ -317,7 +288,6 @@ def fetch_yahoo_series(
         return None
 
     result = results[0]
-
     timestamps = result.get("timestamp", [])
     indicators = result.get("indicators", {})
     quotes = indicators.get("quote", [])
@@ -326,11 +296,9 @@ def fetch_yahoo_series(
         return None
 
     closes = quotes[0].get("close", [])
-
     observations = []
 
     for timestamp, close in zip(timestamps, closes):
-
         price = _to_float(close)
 
         if price is None:
@@ -371,90 +339,87 @@ def fetch_yahoo_series(
         "trend": _trend_from_prices(prices),
         "observations": len(observations),
         "source": "YAHOO_FINANCE",
-        "timeframe": interval,
         "status": "fresh"
     }
 
-
-# =========================================
-# FRED DAILY DATA FALLBACK
-# =========================================
 
 def fetch_fred_series(
     series_id: str
 ) -> Optional[Dict[str, Any]]:
     """
-    Fetch official daily macro observations from FRED.
-
-    FRED data is daily, not intraday.
-    Maximum observation age: 7 calendar days.
+    Fetch daily macroeconomic observations from FRED CSV.
+    Only approved series are accepted.
     """
 
-    query = urllib.parse.urlencode({
-        "id": series_id
-    })
-
-    raw = _request_bytes(
-        f"{FRED_CSV_URL}?{query}"
-    )
-
-    if not raw:
+    if series_id not in {"DTWEXBGS", "DGS10"}:
         return None
 
+    url = (
+        "https://fred.stlouisfed.org/graph/fredgraph.csv"
+        f"?id={series_id}"
+    )
+
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "RY-News/1.0"}
+    )
+
     try:
-        content = raw.decode("utf-8-sig")
-        reader = csv.DictReader(io.StringIO(content))
+        with urllib.request.urlopen(
+            request, timeout=REQUEST_TIMEOUT
+        ) as response:
+            raw = response.read(MAX_RESPONSE_SIZE + 1)
+
+        if len(raw) > MAX_RESPONSE_SIZE:
+            return None
+
+        reader = csv.DictReader(
+            io.StringIO(raw.decode("utf-8-sig"))
+        )
 
         observations = []
 
         for row in reader:
-
-            date_text = (
+            date_value = (
                 row.get("observation_date")
                 or row.get("DATE")
-                or row.get("observation_date ")
             )
 
-            value_text = row.get(series_id)
+            value = _to_float(row.get(series_id))
 
-            if not date_text:
+            if not date_value or value is None:
                 continue
 
             try:
-                observation_date = date.fromisoformat(
-                    date_text.strip()
-                )
+                datetime.strptime(date_value, "%Y-%m-%d")
             except ValueError:
                 continue
 
-            value = _to_float(value_text)
-
-            if value is None:
-                continue
-
             observations.append({
-                "date": observation_date,
-                "value": value
+                "date": date_value,
+                "price": value
             })
-
-        observations.sort(
-            key=lambda item: item["date"]
-        )
 
         if len(observations) < 5:
             return None
 
+        observations.sort(key=lambda item: item["date"])
+
         latest = observations[-1]
 
-        age_days = (
-            date.today() - latest["date"]
-        ).days
+        latest_date = datetime.strptime(
+            latest["date"], "%Y-%m-%d"
+        ).replace(tzinfo=timezone.utc)
 
-        if age_days < 0 or age_days > MAX_FRED_AGE_DAYS:
+        age_days = (
+            datetime.now(timezone.utc) - latest_date
+        ).total_seconds() / 86400
+
+        if age_days < -1 or age_days > MAX_FRED_AGE_DAYS:
             return None
 
-        previous = observations[-5]["value"]
-        current = latest["value"]
+        previous = observations[-5]["price"]
+        current = latest["price"]
 
         if current > previous:
             trend = "UP"
@@ -465,24 +430,25 @@ def fetch_fred_series(
 
         return {
             "symbol": series_id,
-            "value": current,
-            "previous_value": previous,
-            "date": latest["date"].isoformat(),
-            "age_days": age_days,
+            "price": current,
+            "date": latest["date"],
             "trend": trend,
             "observations": len(observations),
             "source": "FRED",
-            "timeframe": "DAILY",
+            "frequency": "DAILY",
             "status": "fresh"
         }
 
-    except (UnicodeDecodeError, csv.Error, TypeError, ValueError):
+    except (
+        urllib.error.URLError,
+        urllib.error.HTTPError,
+        TimeoutError,
+        OSError,
+        UnicodeDecodeError,
+        ValueError
+    ):
         return None
 
-
-# =========================================
-# TECHNICAL BIAS
-# =========================================
 
 def calculate_technical_bias(
     intraday: Optional[Dict[str, Any]]
@@ -522,24 +488,22 @@ def calculate_technical_bias(
     return "WAIT"
 
 
-# =========================================
-# MARKET INDICATORS
-# =========================================
-
 def fetch_market_indicators() -> Dict[str, Any]:
     """
-    Collect market factors.
-
-    Priority:
-    1. Yahoo intraday for EURUSD and US10Y.
-    2. FRED daily data if Yahoo is unavailable.
-
-    FRED fallback is clearly marked DAILY.
+    Collect market observations for PRE-NEWS analysis.
+    FRED is used when Yahoo does not provide a usable trend.
     """
 
     gold_intraday = fetch_gold_intraday()
 
-    # Gold direction
+    # Yahoo primary sources
+    eurusd = fetch_yahoo_series("EURUSD=X")
+    treasury = fetch_yahoo_series("^TNX")
+
+    # FRED daily fallback sources
+    usd_fred = fetch_fred_series("DTWEXBGS")
+    yields_fred = fetch_fred_series("DGS10")
+
     gold_trend = None
 
     if gold_intraday:
@@ -547,45 +511,35 @@ def fetch_market_indicators() -> Dict[str, Any]:
             point["price"]
             for point in gold_intraday["points"]
         ]
-
         gold_trend = _trend_from_prices(prices)
 
-    # USD direction: EURUSD inverse
-    eurusd = fetch_yahoo_series("EURUSD=X")
-
-    usd_daily = None
+    # EURUSD rising means USD weakening against EUR.
+    # EURUSD falling means USD strengthening against EUR.
     usd_trend = None
+    usd_source = None
 
     if eurusd and eurusd.get("trend") in {"UP", "DOWN"}:
-
         usd_trend = (
             "DOWN" if eurusd["trend"] == "UP"
             else "UP"
         )
+        usd_source = "YAHOO_EURUSD"
 
-    else:
-        usd_daily = fetch_fred_series("DTWEXBGS")
+    elif usd_fred and usd_fred.get("trend") in {"UP", "DOWN"}:
+        usd_trend = usd_fred["trend"]
+        usd_source = "FRED_DTWEXBGS"
 
-        if usd_daily:
-            usd_trend = usd_daily["trend"]
-
-    # US 10Y yield direction
-    treasury = fetch_yahoo_series("^TNX")
-
-    treasury_daily = None
     yields_trend = None
+    yields_source = None
 
     if treasury and treasury.get("trend") in {"UP", "DOWN"}:
-
         yields_trend = treasury["trend"]
+        yields_source = "YAHOO_TNX"
 
-    else:
-        treasury_daily = fetch_fred_series("DGS10")
+    elif yields_fred and yields_fred.get("trend") in {"UP", "DOWN"}:
+        yields_trend = yields_fred["trend"]
+        yields_source = "FRED_DGS10"
 
-        if treasury_daily:
-            yields_trend = treasury_daily["trend"]
-
-    # Technical bias from gold intraday
     technical_bias = calculate_technical_bias(
         gold_intraday
     )
@@ -603,45 +557,35 @@ def fetch_market_indicators() -> Dict[str, Any]:
         yields_trend
     ]
 
-    available_independent = sum(
-        1 for value in independent_factors
-        if value in {"UP", "DOWN"}
-    )
-
-    available_total = sum(
-        1 for value in factors.values()
-        if value in {"UP", "DOWN", "BUY", "SELL"}
-    )
-
     return {
         "updated_at": datetime.now(timezone.utc).isoformat(),
 
         "source": {
             "gold": "XAUS",
-            "usd_intraday": "YAHOO_FINANCE EURUSD=X",
-            "usd_fallback": "FRED DTWEXBGS",
-            "treasury_intraday": "YAHOO_FINANCE ^TNX",
-            "treasury_fallback": "FRED DGS10"
+            "usd": usd_source,
+            "treasury_yield": yields_source
         },
 
         "factors": factors,
 
         "indicators": {
-            "gold_intraday": gold_intraday,
             "eurusd": eurusd,
-            "usd_daily": usd_daily,
             "us10y": treasury,
-            "us10y_daily": treasury_daily
+            "usd_fred": usd_fred,
+            "yields_fred": yields_fred
         },
 
-        "available_factors": available_total,
-        "available_independent_factors": available_independent
+        "available_factors": sum(
+            1 for value in factors.values()
+            if value in {"UP", "DOWN", "BUY", "SELL"}
+        ),
+
+        "available_independent_factors": sum(
+            1 for value in independent_factors
+            if value in {"UP", "DOWN"}
+        )
     }
 
-
-# =========================================
-# MARKET REACTION
-# =========================================
 
 def calculate_market_reaction(
     previous_price: Any,
@@ -651,7 +595,7 @@ def calculate_market_reaction(
     previous = _to_float(previous_price)
     current = _to_float(current_price)
 
-    if previous is None or current is None or previous == 0:
+    if previous is None or current is None:
         return {
             "gold": "UNKNOWN",
             "change": None,
@@ -675,10 +619,6 @@ def calculate_market_reaction(
         "confirmed": direction in {"UP", "DOWN"}
     }
 
-
-# =========================================
-# POST-NEWS EVENT REACTION
-# =========================================
 
 def calculate_event_reaction(
     intraday_data: Dict[str, Any],
@@ -761,37 +701,19 @@ def calculate_event_reaction(
     return result
 
 
-# =========================================
-# LOCAL TEST
-# =========================================
-
 if __name__ == "__main__":
-
     print("RY NEWS - MARKET DATA TEST")
 
     gold = fetch_gold_price()
     intraday = fetch_gold_intraday()
     indicators = fetch_market_indicators()
 
-    print("Gold available:", bool(gold))
-    print("Intraday points:", intraday["count"] if intraday else 0)
-
-    print(
-        "Market factors:",
-        json.dumps(indicators["factors"], indent=2)
-    )
-
-    print(
-        "Available factors:",
-        indicators["available_factors"]
-    )
-
+    print("Gold:", gold)
+    print("Intraday:", intraday["count"] if intraday else 0)
+    print("Market factors:", indicators["factors"])
+    print("Available factors:", indicators["available_factors"])
     print(
         "Independent factors:",
         indicators["available_independent_factors"]
     )
-
-    print(
-        "Sources:",
-        json.dumps(indicators["source"], indent=2)
-    )
+    print("Sources:", indicators["source"])
