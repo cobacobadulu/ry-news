@@ -1,15 +1,15 @@
+
 """
 RY NEWS - Market Data Engine
 
-Mengambil data harga XAUUSD dari sumber API.
-Menghitung perubahan harga dan reaksi pasar.
+Fetches real XAUUSD market prices from a configured API.
 
-Catatan:
-- Tidak menggunakan harga buatan.
-- Jika API gagal atau data tidak valid, hasilnya None.
-- API key disimpan melalui environment variable.
-- Timestamp wajib berasal dari API.
-- Data harga yang terlalu lama akan ditolak.
+Rules:
+- Never generates synthetic prices.
+- Invalid or unavailable data returns None.
+- API credentials use environment variables.
+- API timestamp is mandatory.
+- Stale prices are rejected.
 """
 
 import json
@@ -22,22 +22,39 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 
-API_KEY = os.getenv("GOLD_API_KEY", "")
-API_URL = os.getenv("GOLD_API_URL", "")
+API_KEY = os.getenv("GOLD_API_KEY", "").strip()
+API_URL = os.getenv("GOLD_API_URL", "").strip()
 
 REQUEST_TIMEOUT = 15
-
-# Harga lebih lama dari batas ini dianggap kedaluwarsa.
-MAX_PRICE_AGE_MINUTES = int(
-    os.getenv("GOLD_MAX_PRICE_AGE_MINUTES", "15")
-)
-
-# Toleransi timestamp yang sedikit lebih maju dari waktu server.
+MAX_RESPONSE_BYTES = 1_000_000
 MAX_FUTURE_SECONDS = 120
 
 
+def _get_max_price_age() -> int:
+    try:
+        value = int(
+            os.getenv("GOLD_MAX_PRICE_AGE_MINUTES", "15")
+        )
+
+        if value <= 0:
+            raise ValueError
+
+        return value
+
+    except (TypeError, ValueError):
+        print(
+            "[RY NEWS] GOLD_MAX_PRICE_AGE_MINUTES "
+            "tidak valid."
+        )
+
+        return 15
+
+
+MAX_PRICE_AGE_MINUTES = _get_max_price_age()
+
+
 def _to_float(value: Any) -> Optional[float]:
-    """Mengubah nilai menjadi float positif yang valid."""
+    """Convert a value to a valid positive finite float."""
 
     if value is None or isinstance(value, bool):
         return None
@@ -55,16 +72,16 @@ def _to_float(value: Any) -> Optional[float]:
 
 
 def _parse_timestamp(value: Any) -> Optional[datetime]:
-    """Memvalidasi timestamp dan mengubahnya ke UTC."""
+    """Parse timezone-aware ISO 8601 timestamp."""
 
-    if not value or not isinstance(value, str):
+    if not isinstance(value, str) or not value.strip():
         return None
 
     try:
-        normalized = value.strip().replace("Z", "+00:00")
-        parsed = datetime.fromisoformat(normalized)
+        parsed = datetime.fromisoformat(
+            value.strip().replace("Z", "+00:00")
+        )
 
-        # Timestamp tanpa timezone tidak boleh dianggap UTC.
         if parsed.tzinfo is None:
             return None
 
@@ -75,18 +92,26 @@ def _parse_timestamp(value: Any) -> Optional[datetime]:
 
 
 def _is_timestamp_valid(timestamp: datetime) -> bool:
-    """Memeriksa apakah timestamp masih layak digunakan."""
+    """Reject stale and excessively future timestamps."""
 
     now = datetime.now(timezone.utc)
 
-    if timestamp > now + timedelta(seconds=MAX_FUTURE_SECONDS):
-        print("[RY NEWS] Timestamp API berada di masa depan.")
+    if timestamp > now + timedelta(
+        seconds=MAX_FUTURE_SECONDS
+    ):
+        print(
+            "[RY NEWS] Timestamp API berada di masa depan."
+        )
         return False
 
     age = now - timestamp
 
-    if age > timedelta(minutes=MAX_PRICE_AGE_MINUTES):
-        print("[RY NEWS] Data harga sudah kedaluwarsa.")
+    if age > timedelta(
+        minutes=MAX_PRICE_AGE_MINUTES
+    ):
+        print(
+            "[RY NEWS] Data harga sudah kedaluwarsa."
+        )
         return False
 
     return True
@@ -94,21 +119,24 @@ def _is_timestamp_valid(timestamp: datetime) -> bool:
 
 def fetch_gold_price() -> Optional[Dict[str, Any]]:
     """
-    Mengambil harga XAUUSD terbaru.
+    Fetch latest XAUUSD price.
 
-    API_URL dan GOLD_API_KEY harus disesuaikan dengan
-    dokumentasi penyedia API yang digunakan.
-
-    Format respons yang diharapkan:
+    Expected normalized API response:
 
     {
+        "symbol": "XAUUSD",
         "price": 2650.50,
         "timestamp": "2026-12-10T10:00:00Z"
     }
+
+    The actual provider response must match this schema,
+    or be adapted according to its official documentation.
     """
 
     if not API_URL:
-        print("[RY NEWS] GOLD_API_URL belum dikonfigurasi.")
+        print(
+            "[RY NEWS] GOLD_API_URL belum dikonfigurasi."
+        )
         return None
 
     headers = {
@@ -138,17 +166,58 @@ def fetch_gold_price() -> Optional[Dict[str, Any]]:
                 )
                 return None
 
-            raw_data = response.read().decode("utf-8")
-            payload = json.loads(raw_data)
+            content_length = response.headers.get(
+                "Content-Length"
+            )
+
+            if content_length:
+                try:
+                    if int(content_length) > MAX_RESPONSE_BYTES:
+                        print(
+                            "[RY NEWS] Respons API terlalu besar."
+                        )
+                        return None
+                except ValueError:
+                    pass
+
+            raw_data = response.read(
+                MAX_RESPONSE_BYTES + 1
+            )
+
+            if len(raw_data) > MAX_RESPONSE_BYTES:
+                print(
+                    "[RY NEWS] Respons API melewati batas ukuran."
+                )
+                return None
+
+            payload = json.loads(
+                raw_data.decode("utf-8")
+            )
 
         if not isinstance(payload, dict):
-            print("[RY NEWS] Format respons API bukan objek JSON.")
+            print(
+                "[RY NEWS] Format respons API bukan objek JSON."
+            )
             return None
 
-        price = _to_float(payload.get("price"))
+        symbol = str(
+            payload.get("symbol", "")
+        ).strip().upper()
+
+        if symbol != "XAUUSD":
+            print(
+                "[RY NEWS] Simbol API bukan XAUUSD."
+            )
+            return None
+
+        price = _to_float(
+            payload.get("price")
+        )
 
         if price is None:
-            print("[RY NEWS] Harga dari API tidak valid.")
+            print(
+                "[RY NEWS] Harga dari API tidak valid."
+            )
             return None
 
         timestamp = _parse_timestamp(
@@ -156,17 +225,33 @@ def fetch_gold_price() -> Optional[Dict[str, Any]]:
         )
 
         if timestamp is None:
-            print("[RY NEWS] Timestamp API tidak valid atau tidak tersedia.")
+            print(
+                "[RY NEWS] Timestamp API tidak valid "
+                "atau tidak tersedia."
+            )
             return None
 
         if not _is_timestamp_valid(timestamp):
             return None
 
+        age_seconds = max(
+            0,
+            int(
+                (
+                    datetime.now(timezone.utc) -
+                    timestamp
+                ).total_seconds()
+            )
+        )
+
         return {
             "symbol": "XAUUSD",
             "price": price,
             "timestamp": timestamp.isoformat(),
-            "source": "configured_api",
+            "age_seconds": age_seconds,
+            "source": str(
+                payload.get("source") or "configured_api"
+            ),
         }
 
     except urllib.error.HTTPError as error:
@@ -177,7 +262,9 @@ def fetch_gold_price() -> Optional[Dict[str, Any]]:
         return None
 
     except urllib.error.URLError as error:
-        print(f"[RY NEWS] Koneksi API gagal: {error.reason}")
+        print(
+            f"[RY NEWS] Koneksi API gagal: {error.reason}"
+        )
         return None
 
     except (
@@ -188,7 +275,9 @@ def fetch_gold_price() -> Optional[Dict[str, Any]]:
         TypeError,
         OSError,
     ) as error:
-        print(f"[RY NEWS] Gagal mengambil harga: {error}")
+        print(
+            f"[RY NEWS] Gagal mengambil harga: {error}"
+        )
         return None
 
 
@@ -198,10 +287,13 @@ def calculate_market_reaction(
     minimum_change: float = 0.01,
 ) -> Dict[str, Any]:
     """
-    Membandingkan dua harga XAUUSD.
+    Compare two valid XAUUSD prices.
 
     Returns:
-        UP, DOWN, NEUTRAL, atau UNKNOWN.
+        UP
+        DOWN
+        NEUTRAL
+        UNKNOWN
     """
 
     previous = _to_float(previous_price)
@@ -226,12 +318,15 @@ def calculate_market_reaction(
 
     except (TypeError, ValueError, OverflowError):
         raise ValueError(
-            "minimum_change harus berupa angka "
-            "valid dan tidak boleh negatif."
+            "minimum_change harus berupa angka valid "
+            "dan tidak boleh negatif."
         )
 
     change = current - previous
-    change_percent = (change / previous) * 100
+
+    change_percent = (
+        change / previous
+    ) * 100
 
     if change > minimum_change:
         reaction = "UP"
@@ -251,11 +346,19 @@ def calculate_market_reaction(
 
 
 if __name__ == "__main__":
+
     price_data = fetch_gold_price()
 
     if price_data:
         print("Latest XAUUSD price:")
-        print(json.dumps(price_data, indent=4))
+        print(
+            json.dumps(
+                price_data,
+                indent=4
+            )
+        )
 
     else:
-        print("Harga XAUUSD belum tersedia atau tidak valid.")
+        print(
+            "Harga XAUUSD belum tersedia atau tidak valid."
+        )
