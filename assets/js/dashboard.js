@@ -35,6 +35,9 @@ const RYDashboard = (() => {
     const state = {
         price: null,
         priceChange: null,
+        priceTimestamp: null,
+        priceSource: null,
+
         trend: "WAIT",
         upcomingNews: 0,
 
@@ -42,8 +45,11 @@ const RYDashboard = (() => {
             direction: "WAIT",
             timestamp: null,
             event: "No active event",
+            mode: "WAITING",
             status: "Waiting for analysis",
-            reason: "Waiting for verified market and economic news data."
+            reason: "Waiting for verified market and economic news data.",
+            score: null,
+            source: null
         }
     };
 
@@ -65,6 +71,7 @@ const RYDashboard = (() => {
         }).format(number);
     }
 
+
     function formatWIB(timestamp) {
         const date = new Date(timestamp);
 
@@ -83,10 +90,26 @@ const RYDashboard = (() => {
         }).format(date) + " WIB";
     }
 
+
     function setText(element, value) {
         if (element) {
             element.textContent = String(value);
         }
+    }
+
+
+    function setColor(element, color) {
+        if (element) {
+            element.style.color = color;
+        }
+    }
+
+
+    function getSignalColor(direction) {
+        if (direction === "BUY") return "#36c98b";
+        if (direction === "SELL") return "#ef6262";
+
+        return "#e9bd55";
     }
 
 
@@ -103,13 +126,21 @@ const RYDashboard = (() => {
         );
 
         if (state.priceChange === null) {
-            setText(elements.goldChange, "Waiting for verified data");
+            setText(
+                elements.goldChange,
+                "Waiting for verified data"
+            );
+
+            setColor(elements.goldChange, "#e9bd55");
             return;
         }
 
         const change = Number(state.priceChange);
 
-        if (!Number.isFinite(change)) return;
+        if (!Number.isFinite(change)) {
+            setText(elements.goldChange, "Unavailable");
+            return;
+        }
 
         const prefix = change > 0 ? "+" : "";
 
@@ -118,12 +149,12 @@ const RYDashboard = (() => {
             `${prefix}${change.toFixed(2)}%`
         );
 
-        if (elements.goldChange) {
-            elements.goldChange.style.color =
-                change > 0 ? "#36c98b" :
-                change < 0 ? "#ef6262" :
-                "#e9bd55";
-        }
+        setColor(
+            elements.goldChange,
+            change > 0 ? "#36c98b" :
+            change < 0 ? "#ef6262" :
+            "#e9bd55"
+        );
     }
 
 
@@ -145,12 +176,10 @@ const RYDashboard = (() => {
             descriptions[state.trend] || descriptions.WAIT
         );
 
-        if (elements.marketTrend) {
-            elements.marketTrend.style.color =
-                state.trend === "BUY" ? "#36c98b" :
-                state.trend === "SELL" ? "#ef6262" :
-                "#e9bd55";
-        }
+        setColor(
+            elements.marketTrend,
+            getSignalColor(state.trend)
+        );
     }
 
 
@@ -189,42 +218,45 @@ const RYDashboard = (() => {
         setText(elements.signalStatus, signal.status);
         setText(elements.signalReason, signal.reason);
 
-        if (elements.signalDirection) {
-            elements.signalDirection.style.color =
-                signal.direction === "BUY" ? "#36c98b" :
-                signal.direction === "SELL" ? "#ef6262" :
-                "#e9bd55";
-        }
+        setColor(
+            elements.signalDirection,
+            getSignalColor(signal.direction)
+        );
     }
 
 
     /* =====================================
-       UPDATE DASHBOARD
-    ===================================== */
-
-    function renderAll() {
-        renderPrice();
-        renderTrend();
-        renderNewsCount();
-        renderSignal();
-    }
-
-
-    /* =====================================
-       PUBLIC DATA UPDATE
+       MARKET UPDATE
     ===================================== */
 
     function updateMarket(data = {}) {
 
-        if (typeof data.price === "number" &&
+        if (
+            typeof data.price === "number" &&
             Number.isFinite(data.price) &&
-            data.price > 0) {
+            data.price > 0
+        ) {
             state.price = data.price;
         }
 
-        if (typeof data.priceChange === "number" &&
-            Number.isFinite(data.priceChange)) {
+        if (
+            typeof data.priceChange === "number" &&
+            Number.isFinite(data.priceChange)
+        ) {
             state.priceChange = data.priceChange;
+        }
+
+        if (
+            data.timestamp &&
+            !Number.isNaN(new Date(data.timestamp).getTime())
+        ) {
+            state.priceTimestamp = new Date(
+                data.timestamp
+            ).toISOString();
+        }
+
+        if (data.source) {
+            state.priceSource = String(data.source);
         }
 
         if (["BUY", "SELL", "WAIT"].includes(data.trend)) {
@@ -249,7 +281,10 @@ const RYDashboard = (() => {
     function updateSignal(data = {}) {
 
         if (!["BUY", "SELL", "WAIT"].includes(data.direction)) {
-            console.warn("RY News: Invalid signal direction.");
+            console.warn(
+                "RY News: Invalid signal direction."
+            );
+
             return false;
         }
 
@@ -258,21 +293,65 @@ const RYDashboard = (() => {
             : new Date();
 
         if (Number.isNaN(timestamp.getTime())) {
-            console.warn("RY News: Invalid signal timestamp.");
+            console.warn(
+                "RY News: Invalid signal timestamp."
+            );
+
             return false;
         }
+
+        const validModes = [
+            "PRE_NEWS",
+            "POST_NEWS",
+            "WAITING"
+        ];
+
+        const mode = validModes.includes(data.mode)
+            ? data.mode
+            : "WAITING";
 
         state.signal = {
             direction: data.direction,
             timestamp: timestamp.toISOString(),
-            event: String(data.event || "No active event"),
-            status: String(data.status || "Analysis completed"),
-            reason: String(data.reason || "No analysis summary available.")
+
+            event: String(
+                data.event || "No active event"
+            ),
+
+            mode,
+
+            status: String(
+                data.status || "Analysis completed"
+            ),
+
+            reason: String(
+                data.reason || "No analysis summary available."
+            ),
+
+            score: Number.isFinite(data.score)
+                ? data.score
+                : null,
+
+            source: data.source
+                ? String(data.source)
+                : null
         };
 
         renderSignal();
 
         return true;
+    }
+
+
+    /* =====================================
+       FULL RENDER
+    ===================================== */
+
+    function renderAll() {
+        renderPrice();
+        renderTrend();
+        renderNewsCount();
+        renderSignal();
     }
 
 
@@ -283,15 +362,25 @@ const RYDashboard = (() => {
     function initialize() {
         renderAll();
 
-        console.log("RY News: Dashboard controller initialized.");
+        console.log(
+            "RY News: Dashboard controller initialized."
+        );
     }
 
+
+    /* =====================================
+       PUBLIC API
+    ===================================== */
 
     return {
         initialize,
         updateMarket,
         updateSignal,
-        renderAll
+        renderAll,
+
+        getState() {
+            return JSON.parse(JSON.stringify(state));
+        }
     };
 
 })();
