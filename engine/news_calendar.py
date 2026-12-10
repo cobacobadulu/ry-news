@@ -2,351 +2,482 @@
 """
 RY NEWS - Economic News Calendar
 
-Manages major US economic news events.
+Data source:
+XOOMAR Economic Calendar API
 
-Supported:
-- NFP
-- CPI
-- PPI
-- PCE
-- FOMC
+API:
+https://xoomar.com/api/markets/calendar?importance=high
 
-Internal timezone: UTC
-Dashboard timezone: Asia/Jakarta (WIB)
+No API key required.
 
-Event schedules must come from a valid calendar source.
-No fabricated schedules.
+Timezone:
+UTC -> Asia/Jakarta (WIB)
 """
 
+import json
+import urllib.request
+import urllib.error
+
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
+from typing import Any, Dict, List, Optional
 
 
-WIB = ZoneInfo("Asia/Jakarta")
-UTC = timezone.utc
+# =========================================
+# CONFIGURATION
+# =========================================
 
-SUPPORTED_EVENTS = {
+API_URL = (
+    "https://xoomar.com/api/markets/calendar"
+    "?importance=high"
+)
+
+TIMEZONE = ZoneInfo("Asia/Jakarta")
+
+SUPPORTED_EVENTS = [
     "NFP",
     "CPI",
     "PPI",
     "PCE",
-    "FOMC",
-}
+    "FOMC"
+]
 
 PRE_NEWS_MINUTES = 30
-
-# Tolerance allows delayed scheduled workflow executions.
-PRE_NEWS_GRACE_MINUTES = 35
-
-# POST-NEWS processing window.
-POST_NEWS_LOOKBACK_MINUTES = 60
+REQUEST_TIMEOUT = 15
+MAX_RESPONSE_SIZE = 2 * 1024 * 1024
 
 
-def now_utc() -> datetime:
-    return datetime.now(UTC)
+# =========================================
+# EVENT NORMALIZATION
+# =========================================
+
+def normalize_event(event: str) -> Optional[str]:
+    """Map provider event names to RY News events."""
+
+    if not event:
+        return None
+
+    value = str(event).strip().upper()
+
+    if "NONFARM PAYROLL" in value:
+        return "NFP"
+
+    if "NON-FARM PAYROLL" in value:
+        return "NFP"
+
+    if "EMPLOYMENT SITUATION" in value:
+        return "NFP"
+
+    if "CONSUMER PRICE INDEX" in value:
+        return "CPI"
+
+    if value == "CPI":
+        return "CPI"
+
+    if "PRODUCER PRICE INDEX" in value:
+        return "PPI"
+
+    if value == "PPI":
+        return "PPI"
+
+    if "PERSONAL INCOME AND OUTLAYS" in value:
+        return "PCE"
+
+    if "PCE PRICE INDEX" in value:
+        return "PCE"
+
+    if value == "PCE":
+        return "PCE"
+
+    if "FOMC" in value and (
+        "RATE DECISION" in value
+        or "MEETING" in value
+        or "MINUTES" in value
+    ):
+        return "FOMC"
+
+    return None
 
 
-def parse_datetime(value: Any) -> datetime:
-    """
-    Parse timezone-aware ISO 8601 datetime.
-    Normalize result to UTC.
-    """
+# =========================================
+# TIMESTAMP HELPERS
+# =========================================
 
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(
-            "Datetime harus berupa string ISO yang valid."
-        )
+def parse_timestamp(value: Any) -> Optional[datetime]:
+    """Parse an ISO timestamp and normalize to UTC."""
+
+    if not isinstance(value, str) or not value:
+        return None
 
     try:
-        parsed = datetime.fromisoformat(
-            value.strip().replace("Z", "+00:00")
+        result = datetime.fromisoformat(
+            value.replace("Z", "+00:00")
         )
 
-    except ValueError as error:
-        raise ValueError(
-            "Format datetime tidak valid."
-        ) from error
+        if result.tzinfo is None:
+            return None
 
-    if parsed.tzinfo is None:
-        raise ValueError(
-            "Datetime wajib memiliki timezone."
-        )
+        return result.astimezone(timezone.utc)
 
-    return parsed.astimezone(UTC)
+    except ValueError:
+        return None
 
 
-def normalize_event(
-    event: Dict[str, Any],
-) -> Dict[str, Any]:
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
-    if not isinstance(event, dict):
-        raise TypeError(
-            "Event harus berupa dictionary."
-        )
 
-    name = str(
-        event.get("event", "")
-    ).strip().upper()
+def to_wib(value: datetime) -> datetime:
+    return value.astimezone(TIMEZONE)
 
-    if name not in SUPPORTED_EVENTS:
-        raise ValueError(
-            f"Event tidak didukung: {name}"
-        )
 
-    release_time = parse_datetime(
-        event.get("datetime")
+# =========================================
+# API REQUEST
+# =========================================
+
+def fetch_calendar() -> Optional[Dict[str, Any]]:
+    """
+    Fetch high-importance economic events
+    from XOOMAR.
+    """
+
+    request = urllib.request.Request(
+        API_URL,
+        headers={
+            "User-Agent": "RY-News/1.0",
+            "Accept": "application/json"
+        },
+        method="GET"
     )
 
-    analysis_time = release_time - timedelta(
-        minutes=PRE_NEWS_MINUTES
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=REQUEST_TIMEOUT
+        ) as response:
+
+            raw = response.read(
+                MAX_RESPONSE_SIZE + 1
+            )
+
+            if len(raw) > MAX_RESPONSE_SIZE:
+                return None
+
+            payload = json.loads(
+                raw.decode("utf-8")
+            )
+
+            if not isinstance(payload, dict):
+                return None
+
+            if not isinstance(payload.get("data"), list):
+                return None
+
+            return payload
+
+    except (
+        urllib.error.URLError,
+        urllib.error.HTTPError,
+        TimeoutError,
+        OSError,
+        ValueError,
+        json.JSONDecodeError
+    ):
+        return None
+
+
+# =========================================
+# EVENT NORMALIZATION
+# =========================================
+
+def normalize_calendar_event(
+    item: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    """Convert a XOOMAR event into RY News format."""
+
+    if not isinstance(item, dict):
+        return None
+
+    event = normalize_event(
+        item.get("eventName")
+    )
+
+    if event not in SUPPORTED_EVENTS:
+        return None
+
+    event_time = parse_timestamp(
+        item.get("scheduledAt")
+    )
+
+    if event_time is None:
+        return None
+
+    analysis_time = (
+        event_time -
+        timedelta(minutes=PRE_NEWS_MINUTES)
     )
 
     return {
-        "event": name,
-
-        "event_timestamp": release_time.isoformat(),
-
-        "datetime_utc": release_time.isoformat(),
-
-        "datetime_wib": release_time.astimezone(
-            WIB
-        ).isoformat(),
-
+        "event": event,
+        "event_name": item.get("eventName"),
+        "event_timestamp": event_time.isoformat(),
+        "datetime_utc": event_time.isoformat(),
+        "datetime_wib": to_wib(event_time).isoformat(),
         "analysis_time_utc": analysis_time.isoformat(),
+        "analysis_time_wib": to_wib(analysis_time).isoformat(),
 
-        "analysis_time_wib": analysis_time.astimezone(
-            WIB
-        ).isoformat(),
+        "date_wib": to_wib(event_time).strftime("%Y-%m-%d"),
+        "time_wib": to_wib(event_time).strftime("%H:%M"),
 
-        "currency": str(
-            event.get("currency") or "USD"
-        ).upper(),
+        "period": item.get("periodLabel"),
+        "importance": item.get("importance"),
 
-        "impact": str(
-            event.get("impact") or "HIGH"
-        ).upper(),
+        "actual": item.get("actual"),
+        "forecast": item.get("forecast"),
+        "previous": item.get("previous"),
+        "unit": item.get("unit"),
 
-        "pre_news_minutes": PRE_NEWS_MINUTES,
-
-        "source": str(
-            event.get("source") or "UNKNOWN"
-        ),
+        "currency": "USD",
+        "source": "XOOMAR",
+        "timezone": "Asia/Jakarta"
     }
 
 
+# =========================================
+# PREPARE CALENDAR
+# =========================================
+
 def prepare_calendar(
-    events: List[Dict[str, Any]],
+    raw_events: List[Dict[str, Any]]
 ) -> List[Dict[str, Any]]:
+    """Normalize, filter and sort calendar events."""
 
-    if not isinstance(events, list):
-        raise TypeError(
-            "Calendar harus berupa list."
-        )
+    if not isinstance(raw_events, list):
+        return []
 
-    normalized = []
+    events = []
 
-    for event in events:
+    for item in raw_events:
+        normalized = normalize_calendar_event(item)
 
-        try:
-            normalized.append(
-                normalize_event(event)
-            )
+        if normalized:
+            events.append(normalized)
 
-        except (TypeError, ValueError) as error:
-
-            print(
-                f"[RY NEWS] Event dilewati: {error}"
-            )
-
-    return sorted(
-        normalized,
-        key=lambda item: item["datetime_utc"],
+    events.sort(
+        key=lambda item: item["event_timestamp"]
     )
 
+    return events
+
+
+# =========================================
+# GET UPCOMING EVENTS
+# =========================================
 
 def get_upcoming_events(
-    events: List[Dict[str, Any]],
-    hours: int = 168,
+    events: Optional[List[Dict[str, Any]]] = None,
+    limit: int = 10
 ) -> List[Dict[str, Any]]:
+    """
+    Return upcoming events.
 
-    if hours < 0:
-        raise ValueError(
-            "Hours tidak boleh negatif."
+    If events are not supplied, fetch from XOOMAR.
+    """
+
+    if events is None:
+        payload = fetch_calendar()
+
+        if not payload:
+            return []
+
+        events = prepare_calendar(
+            payload["data"]
         )
 
-    now = now_utc()
+    now = utc_now()
 
-    limit = now + timedelta(hours=hours)
+    upcoming = []
 
-    calendar = prepare_calendar(events)
+    for event in events:
+        event_time = parse_timestamp(
+            event.get("event_timestamp")
+        )
 
-    return [
-        event
-        for event in calendar
-        if now <= parse_datetime(
-            event["datetime_utc"]
-        ) <= limit
-    ]
+        if event_time and event_time >= now:
+            upcoming.append(event)
 
+    return upcoming[:max(0, limit)]
+
+
+# =========================================
+# PRE-NEWS READY EVENTS
+# =========================================
 
 def get_analysis_ready_events(
     events: List[Dict[str, Any]],
     window_minutes: int = 35,
+    now: Optional[datetime] = None
 ) -> List[Dict[str, Any]]:
     """
-    Find PRE-NEWS events that are due or recently missed.
+    Find events inside the PRE-NEWS analysis window.
 
-    Example:
-    Release: 20:30 WIB
-    Analysis: 20:00 WIB
-
-    With a 35-minute grace period, an event remains
-    eligible until 35 minutes after its analysis time.
-
-    The caller must prevent duplicate processing.
+    The window starts 30 minutes before release.
+    A grace period helps a scheduled workflow
+    that does not run at an exact minute.
     """
 
-    if window_minutes < 0:
-        raise ValueError(
-            "Window tidak boleh negatif."
-        )
+    current = now or utc_now()
 
-    now = now_utc()
+    if current.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
 
-    calendar = prepare_calendar(events)
+    current = current.astimezone(timezone.utc)
 
     ready = []
 
-    for event in calendar:
-
-        analysis_time = parse_datetime(
-            event["analysis_time_utc"]
+    for event in events:
+        event_time = parse_timestamp(
+            event.get("event_timestamp")
         )
 
-        release_time = parse_datetime(
-            event["datetime_utc"]
+        analysis_time = parse_timestamp(
+            event.get("analysis_time_utc")
         )
 
-        grace_end = analysis_time + timedelta(
+        if not event_time or not analysis_time:
+            continue
+
+        window_end = analysis_time + timedelta(
             minutes=window_minutes
         )
 
-        # Do not run PRE-NEWS after the actual release.
-        if analysis_time <= now <= grace_end:
-            if now < release_time:
-                ready.append(event)
+        if (
+            analysis_time <= current <= window_end
+            and current < event_time
+        ):
+            ready.append(event)
 
     return ready
 
 
+# =========================================
+# RELEASED EVENTS
+# =========================================
+
 def get_released_events(
     events: List[Dict[str, Any]],
-    lookback_minutes: int = POST_NEWS_LOOKBACK_MINUTES,
+    lookback_minutes: int = 60,
+    now: Optional[datetime] = None
 ) -> List[Dict[str, Any]]:
-    """
-    Find recently released events eligible for POST-NEWS.
+    """Find events released within the lookback period."""
 
-    The caller must verify that actual economic data
-    and XAUUSD reaction are available before analysis.
-    """
+    current = now or utc_now()
 
-    if lookback_minutes < 0:
-        raise ValueError(
-            "Lookback tidak boleh negatif."
-        )
+    if current.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
 
-    now = now_utc()
-
-    start_time = now - timedelta(
-        minutes=lookback_minutes
-    )
-
-    calendar = prepare_calendar(events)
+    current = current.astimezone(timezone.utc)
 
     released = []
 
-    for event in calendar:
-
-        release_time = parse_datetime(
-            event["datetime_utc"]
+    for event in events:
+        event_time = parse_timestamp(
+            event.get("event_timestamp")
         )
 
-        if start_time <= release_time <= now:
+        if not event_time:
+            continue
+
+        elapsed = (
+            current - event_time
+        ).total_seconds()
+
+        if 0 <= elapsed <= lookback_minutes * 60:
             released.append(event)
 
     return released
 
 
+# =========================================
+# EVENT STATUS
+# =========================================
+
 def get_event_status(
     event: Dict[str, Any],
-    current_time: Optional[datetime] = None,
-) -> Dict[str, Any]:
-    """
-    Determine event lifecycle.
+    now: Optional[datetime] = None
+) -> str:
+    """Determine the current status of an event."""
 
-    Possible statuses:
-    - UPCOMING
-    - PRE_NEWS
-    - RELEASED
-    """
-
-    normalized = normalize_event(event)
-
-    current = current_time or now_utc()
+    current = now or utc_now()
 
     if current.tzinfo is None:
-        raise ValueError(
-            "Current time wajib memiliki timezone."
-        )
+        raise ValueError("now must be timezone-aware")
 
-    current = current.astimezone(UTC)
+    current = current.astimezone(timezone.utc)
 
-    release_time = parse_datetime(
-        normalized["datetime_utc"]
+    event_time = parse_timestamp(
+        event.get("event_timestamp")
     )
 
-    analysis_time = parse_datetime(
-        normalized["analysis_time_utc"]
+    analysis_time = parse_timestamp(
+        event.get("analysis_time_utc")
     )
 
-    if current >= release_time:
-        status = "RELEASED"
+    if not event_time or not analysis_time:
+        return "INVALID"
 
-    elif current >= analysis_time:
-        status = "PRE_NEWS"
+    if current < analysis_time:
+        return "UPCOMING"
 
-    else:
-        status = "UPCOMING"
+    if current < event_time:
+        return "PRE_NEWS"
 
-    normalized["status"] = status
+    return "RELEASED"
 
-    return normalized
 
+# =========================================
+# MAIN TEST
+# =========================================
 
 if __name__ == "__main__":
 
-    # TEST DATA ONLY.
-    # These are not official economic release schedules.
+    print("RY News - Economic Calendar")
+    print("=" * 45)
 
-    sample_calendar = [
-        {
-            "event": "CPI",
-            "datetime": "2026-12-15T13:30:00Z",
-            "source": "TEST",
-        },
-        {
-            "event": "NFP",
-            "datetime": "2027-01-08T13:30:00Z",
-            "source": "TEST",
-        },
-    ]
+    payload = fetch_calendar()
 
-    print("UPCOMING EVENTS")
-    print(get_upcoming_events(sample_calendar))
+    if not payload:
+        print("Calendar API unavailable.")
+        raise SystemExit(1)
 
-    print("\nPRE-NEWS READY EVENTS")
-    print(get_analysis_ready_events(sample_calendar))
+    events = prepare_calendar(
+        payload["data"]
+    )
 
-    print("\nRECENTLY RELEASED EVENTS")
-    print(get_released_events(sample_calendar))
+    print("Source: XOOMAR")
+    print("Events found:", len(events))
+    print()
+
+    for event in events:
+
+        print(
+            event["event"],
+            "|",
+            event["date_wib"],
+            event["time_wib"],
+            "WIB"
+        )
+
+        print(
+            "Status:",
+            get_event_status(event)
+        )
+
+        print(
+            "Actual:",
+            event["actual"],
+            "| Forecast:",
+            event["forecast"]
+        )
+
+        print("-" * 45)
