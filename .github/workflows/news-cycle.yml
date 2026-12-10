@@ -1,1 +1,39 @@
+name: RY News - Automatic Cycle
 
+on:
+  schedule:
+    # Berjalan setiap 30 menit
+    - cron: "*/30 * * * *"
+
+  # Bisa dijalankan manual dari GitHub Actions
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ry-news-cycle
+  cancel-in-progress: false
+
+jobs:
+  validate-engine:
+    name: Validate Python Engine
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check Python Files
+        run: |
+          python -m compileall -q engine
+
+      - name: Workflow Status
+        run: |
+          echo "RY News engine validation completed."
+          echo "Next step: connect calendar, market data, and analyzer."
