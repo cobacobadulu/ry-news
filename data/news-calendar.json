@@ -1,29 +1,9 @@
 {
-  "updated_at": "2026-12-11T01:39:44.394132+00:00",
+  "updated_at": "2026-12-11T17:10:19.886490+00:00",
   "source": "XOOMAR",
   "timezone": "Asia/Jakarta",
-  "count": 6,
+  "count": 5,
   "events": [
-    {
-      "event": "NFP",
-      "event_name": "Nonfarm Payrolls (Employment Situation)",
-      "event_timestamp": "2026-12-04T13:30:00+00:00",
-      "datetime_utc": "2026-12-04T13:30:00+00:00",
-      "datetime_wib": "2026-12-04T20:30:00+07:00",
-      "analysis_time_utc": "2026-12-04T13:00:00+00:00",
-      "analysis_time_wib": "2026-12-04T20:00:00+07:00",
-      "date_wib": "2026-12-04",
-      "time_wib": "20:30",
-      "period": "November 2026",
-      "importance": "high",
-      "actual": "-6.0000",
-      "forecast": null,
-      "previous": "144.0000",
-      "unit": "thousands, monthly change",
-      "currency": "USD",
-      "source": "XOOMAR",
-      "timezone": "Asia/Jakarta"
-    },
     {
       "event": "FOMC",
       "event_name": "FOMC Rate Decision",
