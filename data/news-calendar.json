@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-11T17:10:19.886490+00:00",
+  "updated_at": "2026-12-12T08:45:59.481834+00:00",
   "source": "XOOMAR",
   "timezone": "Asia/Jakarta",
   "count": 5,
@@ -59,7 +59,7 @@
       "actual": null,
       "forecast": null,
       "previous": "0.3000",
-      "unit": null,
+      "unit": "% m/m, final demand",
       "currency": "USD",
       "source": "XOOMAR",
       "timezone": "Asia/Jakarta"
@@ -79,7 +79,7 @@
       "actual": null,
       "forecast": null,
       "previous": "3.8000",
-      "unit": null,
+      "unit": "% y/y, PCE price index",
       "currency": "USD",
       "source": "XOOMAR",
       "timezone": "Asia/Jakarta"
@@ -99,7 +99,7 @@
       "actual": null,
       "forecast": null,
       "previous": "-6.0000",
-      "unit": null,
+      "unit": "thousands, monthly change",
       "currency": "USD",
       "source": "XOOMAR",
       "timezone": "Asia/Jakarta"
