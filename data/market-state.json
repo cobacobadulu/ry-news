@@ -1,13 +1,13 @@
 {
-  "updated_at": "2026-12-12T08:45:59.481834+00:00",
+  "updated_at": "2026-12-13T00:39:07.114686+00:00",
   "source": "XAUS",
   "symbol": "XAUUSD",
   "status": "fresh",
   "price": {
     "symbol": "XAUUSD",
     "price": 3731.419922,
-    "timestamp": "2026-12-12T08:45:16.676000+00:00",
-    "age_seconds": 43.74,
+    "timestamp": "2026-12-13T00:38:34.348000+00:00",
+    "age_seconds": 33.12,
     "source": "XAUS",
     "status": "fresh",
     "currency": "USD",
@@ -15,7 +15,7 @@
   },
   "intraday": null,
   "indicators": {
-    "updated_at": "2026-12-12T08:46:31.221001+00:00",
+    "updated_at": "2026-12-13T00:39:37.865355+00:00",
     "source": {
       "gold": "XAUS",
       "usd": null,
