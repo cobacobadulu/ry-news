@@ -1,29 +1,9 @@
 {
-  "updated_at": "2026-12-22T11:19:12.050605+00:00",
+  "updated_at": "2026-12-22T18:03:36.255723+00:00",
   "source": "XOOMAR",
   "timezone": "Asia/Jakarta",
-  "count": 5,
+  "count": 4,
   "events": [
-    {
-      "event": "PPI",
-      "event_name": "PPI (Producer Price Index)",
-      "event_timestamp": "2026-12-15T13:30:00+00:00",
-      "datetime_utc": "2026-12-15T13:30:00+00:00",
-      "datetime_wib": "2026-12-15T20:30:00+07:00",
-      "analysis_time_utc": "2026-12-15T13:00:00+00:00",
-      "analysis_time_wib": "2026-12-15T20:00:00+07:00",
-      "date_wib": "2026-12-15",
-      "time_wib": "20:30",
-      "period": "November 2026",
-      "importance": "high",
-      "actual": "-0.1000",
-      "forecast": null,
-      "previous": "0.1000",
-      "unit": "% m/m, final demand",
-      "currency": "USD",
-      "source": "XOOMAR",
-      "timezone": "Asia/Jakarta"
-    },
     {
       "event": "PCE",
       "event_name": "Personal Income and Outlays (PCE)",
