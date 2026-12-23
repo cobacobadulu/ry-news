@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-23T10:10:36.029789+00:00",
+  "updated_at": "2026-12-23T17:17:12.082719+00:00",
   "source": "XOOMAR",
   "timezone": "Asia/Jakarta",
   "count": 4,
@@ -16,9 +16,9 @@
       "time_wib": "20:30",
       "period": "November 2026",
       "importance": "high",
-      "actual": null,
+      "actual": "3.8000",
       "forecast": null,
-      "previous": "3.8000",
+      "previous": "3.9000",
       "unit": "% y/y, PCE price index",
       "currency": "USD",
       "source": "XOOMAR",
